@@ -4,6 +4,7 @@ mod autos;
 mod bot;
 mod browser;
 mod bugs;
+mod club;
 mod costs;
 mod dive;
 mod eta;

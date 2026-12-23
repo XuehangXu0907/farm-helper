@@ -53,6 +53,7 @@ switches! {
     Crafts collect_crafts "做好了就收" "";
     Orders deliver_orders "交订单、装货船" "东西够了就交，占额度最多的最后交";
     SkipOrders skip_orders "换掉差的订单" "做不了、亏本或赚头小就换，今天交不了的只留好单";
+    Club club "交公会订单" "凑够领奖的份数才一次交齐，没凑够前留着不卖";
     Market market "买订单缺的货" "先买摊上的，再挂求购，金币留 2 万";
     SellWanted sell_wanted "卖给求购的人" "扣掉手续费，比自己用和卖商店都不亏才卖，给订单囤的和下矿要的先留着";
     Stall stall "摆摊" "没别的用处的先加价摆，一天没人买再卖掉";

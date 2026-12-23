@@ -108,6 +108,8 @@ pub struct Config {
     pub market: bool,
     /// Sells what other players ask for when they pay no less than it is worth to the farm.
     pub sell_wanted: bool,
+    /// Gives the big order of the server just enough for its prize.
+    pub club: bool,
     /// Offers goods of no other use to other players before the shop gets them.
     pub stall: bool,
     pub sell_spare: bool,
@@ -172,6 +174,7 @@ impl Default for Config {
             plant_for_orders: false,
             market: false,
             sell_wanted: false,
+            club: false,
             stall: false,
             sell_spare: false,
             tend_animals: false,

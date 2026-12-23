@@ -65,7 +65,7 @@ const PAGES: [(&str, [&[Part]; 2]); 10] = {
         ),
         ("牧场", [&[Part("牧场", &[Animals, Treats, BuyAnimals, SwapAnimals, Breed])], &[Part("宠物", &[Pets])]]),
         ("加工坊", [&[Part("加工坊", &[Goods, Crafts])], &[Part("配方", &[])]]),
-        ("订单", [&[Part("订单", &[Orders, SkipOrders])], &[Part("货船和公会", &[])]]),
+        ("订单", [&[Part("订单", &[Orders, SkipOrders])], &[Part("货船和公会", &[Club])]]),
         ("买卖", [&[Part("仓库", &[Sell])], &[Part("求购和摆摊", &[Market, SellWanted, Stall]), Part("商店", &[])]]),
         ("钓鱼", [&[Part("钓鱼", &[Fish, LandBigFish, Contest])], &[Part("鱼饵", &[])]]),
         ("矿洞和潜水", [&[Part("矿洞", &[Mine, MineFood])], &[Part("潜水", &[Dive])]]),

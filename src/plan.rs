@@ -1,6 +1,7 @@
 //! Decides what the automatic jobs do next, from the current game state.
 
 use crate::bot::{Config, AUTO_CROP, MAX_UPGRADE_COST, UPGRADE_RESERVE};
+use crate::club;
 use crate::eta::{self, Served, Time};
 use crate::friends;
 use crate::market;
@@ -328,6 +329,9 @@ pub fn automatic(game: &Value, catalog: &Value, config: &Config) -> Vec<Request>
         todo.extend(market::sales(game, catalog, config, &mut outlook));
     }
     crafting(game, catalog, config, &mut outlook, &mut todo);
+    if config.club {
+        todo.extend(club::give(game, catalog, config, &mut outlook));
+    }
     if config.stall {
         todo.extend(market::stall(me, catalog, time(game), &mut outlook, |item| may_sell(catalog, config, item)));
     }

@@ -4,6 +4,7 @@
 
 use crate::autos::Auto;
 use crate::bot::{Config, Crop};
+use crate::club;
 use crate::eta::{self, Served, Time};
 use crate::friends;
 use crate::market;
@@ -17,6 +18,7 @@ const LOCKED_ANIMALS: usize = 3; // How many animals of later levels are listed
 const LISTED_CROPS: usize = 8; // The best ones are enough to compare
 /// The row that tells when the ship comes or leaves.
 pub const SHIP: &str = "货船";
+const CLUB: &str = "公会订单";
 /// The part that compares the crops.
 pub const CROPS: &str = "种什么赚得多";
 pub const FRIENDS: &str = "好友";
@@ -220,7 +222,8 @@ pub fn rewards(game: &Value, catalog: &Value) -> Vec<Request> {
         let body = json!({"op": "claim"});
         found.push(Request { name: "领奖励（信箱）".into(), route: "/mail", body });
     }
-    for club in list(&game["clubs"]).filter(|c| is_true(&c["can_claim"]) && !is_true(&c["claimed"])) {
+    // The game already tells who gave enough before the order is full.
+    for club in list(&game["clubs"]).filter(|c| is_true(&c["done"]) && is_true(&c["can_claim"]) && !is_true(&c["claimed"])) {
         let body = json!({"op": "claim", "guild": club["guild"]});
         found.push(Request { name: "领奖励（公会）".into(), route: "/club", body });
     }
@@ -566,17 +569,23 @@ impl Lister<'_> {
         } else if let Some(next) = ship["next_at"].as_f64() {
             rows.push(row(SHIP, format!("{}后到", wait_text(next - self.now)), vec![]));
         }
+        let gifts = club::give(self.game, self.catalog, self.config, &mut outlook(self.game, self.catalog, self.config));
         for club in list(&self.game["clubs"]).filter(|c| !is_true(&c["done"])) {
-            for wanted in list(&club["items"]) {
-                let (item, missing) = (text(&wanted["id"]), number(&wanted["need"]) - number(&wanted["got"]));
+            let share = match club::missing(club, &self.worth) {
+                Some(0) => "，你交的够领奖了".to_owned(),
+                Some(missing) => format!("。要交够 5% 才有份，你还差约 {}的货，交的时候也当场给钱", gold(missing)),
+                None => "。要交够 5% 才有份，剩下要的货不够你凑了，这次没有奖".to_owned(),
+            };
+            let detail = format!("全服交了 {}/{} 个，交满后发奖{share}", number(&club["got"]), number(&club["need"]));
+            rows.push(row(CLUB, detail, vec![]));
+            for (item, missing) in club::open(club) {
                 let count = self.has(item).min(missing);
-                if missing <= 0 {
-                    continue;
-                }
-                let body = json!({"guild": club["guild"], "op": "give", "item": item, "count": "all"});
-                let give = Request { name: "给公会".into(), route: "/club", body };
-                let detail = format!("还缺 {missing} 个{}，你有 {} 个", self.name(item), self.has(item));
-                rows.push(row("公会收集", detail, vec![when(count > 0, ask(format!("交 {count} 个"), give))]));
+                let gift = gifts.iter().find(|g| g.body["guild"] == club["guild"] && g.body["item"] == item);
+                let choice = match gift {
+                    Some(gift) => can(Auto::Club, format!("交 {} 个", number(&gift.body["count"])), gift.clone()),
+                    None => when(count > 0, ask(format!("交 {count} 个"), club::gift(club, item, json!("all")))),
+                };
+                rows.push(row(CLUB, format!("还缺 {missing} 个{}，你有 {} 个", self.name(item), self.has(item)), vec![choice]));
             }
         }
         (orders, rows)
@@ -1119,15 +1128,43 @@ mod tests {
     fn lists_only_a_few_locked_animals_and_offers_what_the_club_misses() {
         let mut catalog = catalog();
         catalog["animals"] = (1..=9).map(|level| json!({"id": level, "name": "x", "level": level, "price": 1})).collect();
-        let club = json!({"guild": "g", "done": false, "items": [{"id": "tomato", "need": 10, "got": 6},
-                                                                {"id": "wheat", "need": 5, "got": 5}]});
+        let club = json!({"guild": "g", "done": false, "got": 11, "need": 15, "claim_need": 0,
+                          "items": [{"id": "tomato", "need": 10, "got": 6}, {"id": "wheat", "need": 5, "got": 5}]});
         let game = json!({"gold": 50, "me": {"level": 4, "barn": {"tomato": 9}, "pens": [null]}, "clubs": [club]});
         let page = sections(&game, &catalog, &tomatoes());
         let rows = |title: &str| &page.iter().find(|s| s.title == title).unwrap().rows;
         assert_eq!(rows("牧场").iter().filter(|r| r.name == "买x").count(), 4 + LOCKED_ANIMALS);
-        let gifts: Vec<&Row> = rows("货船和公会").iter().filter(|r| r.name == "公会收集").collect();
-        assert_eq!(gifts.len(), 1);
-        assert_eq!(gifts[0].choices[0].label, "交 4 个");
+        let gifts: Vec<&Row> = rows("货船和公会").iter().filter(|r| r.name == "公会订单").collect();
+        assert_eq!(gifts.len(), 2);
+        assert_eq!(gifts[0].detail, "全服交了 11/15 个，交满后发奖，你交的够领奖了");
+        assert_eq!((gifts[1].choices[0].label.as_str(), gifts[1].choices[0].kind), ("交 4 个", Kind::Spend));
+    }
+
+    #[test]
+    fn offers_what_is_enough_for_the_prize_of_the_club() {
+        let rows = |barn: Value, got: i64| {
+            let (mut game, catalog) = earning_farm(|me| me["barn"] = barn.clone());
+            // A twentieth of what is still missing comes on top: 95 and 24.
+            game["clubs"] = json!([{"guild": "g", "done": false, "got": got, "need": 100, "claim_need": 100, "items": [{"id": "egg", "need": 100, "got": got}]}]);
+            let page = sections(&game, &catalog, &Config { crop: "wheat".into(), ..Default::default() });
+            page.into_iter().find(|s| s.title == "货船和公会").unwrap().rows
+        };
+        let few = rows(json!({"egg": 9}), 60);
+        assert_eq!(few[0].detail, "全服交了 60/100 个，交满后发奖。要交够 5% 才有份，你还差约 119 金币的货，交的时候也当场给钱");
+        assert_eq!(few[1].detail, "还缺 40 个鸡蛋，你有 9 个");
+        assert_eq!((few[1].choices[0].label.as_str(), few[1].choices[0].kind), ("交 9 个", Kind::Spend), "that is not enough for the prize");
+        let enough = &rows(json!({"egg": 12}), 60)[1].choices[0];
+        assert_eq!((enough.label.as_str(), enough.kind), ("交 10 个", Kind::Todo(Auto::Club)));
+        assert_eq!(enough.request.as_ref().unwrap().body, json!({"guild": "g", "op": "give", "item": "egg", "count": 10}));
+        let late = rows(json!({"egg": 12}), 99);
+        assert_eq!(late[0].detail, "全服交了 99/100 个，交满后发奖。要交够 5% 才有份，剩下要的货不够你凑了，这次没有奖");
+        assert_eq!(late[1].choices[0].kind, Kind::Spend);
+    }
+
+    #[test]
+    fn claims_the_prize_of_the_club_once_the_order_is_full() {
+        let claims = |done: bool| rewards(&json!({"clubs": [{"guild": "g", "can_claim": true, "claimed": false, "done": done}]}), &json!({})).len();
+        assert_eq!((claims(false), claims(true)), (0, 1), "the game already tells who gave enough before that");
     }
 
     #[test]
