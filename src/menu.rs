@@ -790,11 +790,16 @@ impl Lister<'_> {
         known.sort_by(|a, b| b.1.total_cmp(&a.1));
         let to_row = |(recipe, rate): (&Value, f64)| {
             let make = act("加工", json!({"action": "craft", "recipe": recipe["id"]}));
-            let possible = free && self.enough(&recipe["needs"]);
+            // Waiting for a machine does not help while something is missing.
+            let choice = match (self.enough(&recipe["needs"]), free) {
+                (false, _) => cannot("材料不够"),
+                (true, false) => cannot("没有空机器"),
+                (true, true) => option("做一份", make),
+            };
             let minutes = wait_text(recipe["minutes"].as_f64().unwrap_or(0.0) * 60.0);
             let profit = if rate > 0.0 { format!("每分钟 {rate:.2} 金币") } else { "还不如直接卖原料".to_owned() };
             let detail = format!("{}，{minutes}，卖 {}，{profit}", self.needs_text(&recipe["needs"]), gold(number(&recipe["price"])));
-            offer(text(&recipe["name"]), detail, vec![when(possible, option("做一份", make))])
+            offer(text(&recipe["name"]), detail, vec![choice])
         };
         known.into_iter().map(to_row).collect()
     }
@@ -1039,12 +1044,20 @@ impl Lister<'_> {
         let about = |person: &Value, what: &str, choices| row(friends::who(person), format!("{} 级，{what}", number(&person["level"])), choices);
         let accept = |person| when(count < most, can(Auto::Friends, "同意", friends::request("accept", person)));
         let mut rows = vec![row("现在", now, vec![])];
+        let poops = number(&self.me["poop_left"]);
+        if self.me["poop_left"].is_number() {
+            let detail = format!("今天还能拉 {poops} 坨，每家每天一坨，对方扫掉能得肥料");
+            rows.push(row("拉屎", detail, vec![when(poops > 0, option("拉一圈", friends::poop(&Value::Null)))]));
+        }
         rows.extend(list(&friends["in"]).map(|p| about(p, "想加你", vec![accept(p), option("拒绝", friends::request("decline", p))])));
 
         let waiting = list(&friends["out"]).map(|p| about(p, "还没回应", vec![option("撤回", friends::request("cancel", p))]));
         let (close, others): (Vec<&Value>, Vec<&Value>) = list(&self.game["neighbors"]).partition(|p| is_true(&p["friend"]));
         // The author of the game is everybody's friend.
-        let close = close.into_iter().filter(|p| !is_true(&p["author"])).map(|p| about(p, "是好友", vec![ask("删好友", friends::request("remove", p))]));
+        let close = close.into_iter().filter(|p| !is_true(&p["author"])).map(|p| {
+            let poop = self.me["poop_left"].is_number().then(|| when(poops > 0, option("拉一坨", friends::poop(p))));
+            about(p, "是好友", poop.into_iter().chain([ask("删好友", friends::request("remove", p))]).collect())
+        });
         let asked = |person: &&Value| list(&friends["in"]).chain(list(&friends["out"])).any(|p| p["pid"] == person["pid"]);
         let others = others.into_iter().filter(|p| !asked(p));
         let others = others.map(|p| about(p, "是邻居", vec![when(count < most, option("加好友", friends::request("add", p)))]));
@@ -1220,6 +1233,29 @@ mod tests {
     }
 
     #[test]
+    fn offers_a_poop_for_every_friend_while_some_are_left() {
+        let friends = |left: i64| {
+            let person = |pid: &str, friend: bool, author: bool| json!({"pid": pid, "name": pid, "farm_name": "", "level": 9, "friend": friend, "author": author});
+            let game = json!({"me": {"poop_left": left}, "neighbors": [person("甲", true, false), person("作者", true, true), person("乙", false, false)],
+                "friends": {"count": 1, "max": 50, "in": [], "out": []}});
+            sections(&game, &catalog(), &tomatoes()).into_iter().find(|s| s.title == FRIENDS).unwrap().rows
+        };
+        let buttons = |left: i64| -> Vec<(String, String, Option<Value>)> {
+            let rows = friends(left);
+            let all = rows.iter().flat_map(|row| row.choices.iter().map(move |choice| (row, choice))).filter(|(_, c)| c.label.starts_with('拉'));
+            all.map(|(row, c)| (row.name.clone(), c.label.clone(), c.request.as_ref().map(|r| json!([r.route, r.body["pid"]])))).collect()
+        };
+        assert_eq!(buttons(9), [
+            ("拉屎".into(), "拉一圈".into(), Some(json!(["/poop", null]))),
+            ("甲".into(), "拉一坨".into(), Some(json!(["/poop", "甲"]))),
+        ]);
+        assert_eq!(buttons(0).into_iter().map(|b| b.2).collect::<Vec<_>>(), [None, None]);
+        let row = &friends(9)[1];
+        assert_eq!(row.detail, "今天还能拉 9 坨，每家每天一坨，对方扫掉能得肥料");
+        assert!(!row.is_todo(&Config::default()) && !row.is_folded(), "it brings the player nothing, so nobody is asked to do it");
+    }
+
+    #[test]
     fn lists_who_is_a_friend_and_who_can_become_one() {
         let person = |pid: &str, friend: bool, author: bool| json!({"pid": pid, "name": pid, "farm_name": "", "level": 9, "friend": friend, "author": author});
         let friends = |count: i64, config: &Config| {
@@ -1318,6 +1354,20 @@ mod tests {
         };
         assert_eq!(crates(15), "胡萝卜 0/9\n大约还要 25 分钟，赚头小，只多赚 1 金币");
         assert_eq!(crates(40), "胡萝卜 0/9\n大约还要 25 分钟，每块地每分钟 0.46 金币");
+    }
+
+    #[test]
+    fn tells_why_a_machine_cannot_make_something_now() {
+        let button = |slot: Value, wheat: i64| {
+            let page = earning(|me| (me["workshop"]["slots"], me["barn"]) = (json!([slot]), json!({"wheat": wheat})));
+            let bread = page.into_iter().find(|s| s.title == "配方").unwrap().rows.into_iter().find(|r| r.name == "面包").unwrap();
+            (bread.choices[0].label.clone(), bread.choices[0].request.is_some(), bread.is_folded())
+        };
+        let busy = json!({"recipe": "toast", "at": 900.0, "ready_at": 4500.0});
+        assert_eq!(button(Value::Null, 6), ("做一份".into(), true, false));
+        assert_eq!(button(busy.clone(), 6), ("没有空机器".into(), false, true));
+        assert_eq!(button(Value::Null, 5), ("材料不够".into(), false, true));
+        assert_eq!(button(busy, 5), ("材料不够".into(), false, true), "waiting for a machine would not help");
     }
 
     #[test]

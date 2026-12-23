@@ -127,6 +127,8 @@ pub struct Config {
     pub gather: bool,
     /// Waters neighbors' plots while looking at their farms.
     pub help: bool,
+    /// Leaves one poop a day at friends' farms, which is fertilizer for them.
+    pub poop: bool,
     /// Says yes to people who want to be friends, and asks others.
     pub friends: bool,
     /// Whom the app does not ask to be friends any more. After its own request this is when it was sent, in Unix seconds,
@@ -186,6 +188,7 @@ impl Default for Config {
             make_goods: false,
             gather: false,
             help: false,
+            poop: false,
             friends: false,
             asked: BTreeMap::new(),
             not_friends: BTreeSet::new(),
@@ -219,6 +222,10 @@ pub struct Plot {
 #[derive(Clone, Default)]
 pub struct Neighbor {
     pub pid: String,
+    /// The author of the game does not count, who is everybody's friend.
+    pub friend: bool,
+    pub name: String,
+    /// The name with that of the farm.
     pub label: String,
     pub level: i64,
     pub dog: bool,
@@ -251,6 +258,8 @@ pub struct Shared {
     pub casts_left: i64,
     /// How many plots of neighbors can still be watered today.
     pub help_left: i64,
+    /// How many more poops the game allows today.
+    pub poop_left: i64,
     /// A hooked big fish that has to be landed on the farm page.
     pub big_fish: bool,
     /// The app is playing that fight right now.
@@ -468,6 +477,13 @@ fn turns() -> MutexGuard<'static, Turns> {
     TURNS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The farms of the player, as the game calls them.
+static OWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn own() -> MutexGuard<'static, BTreeSet<String>> {
+    OWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Two farms come in turn when each keeps away for half of the shortest pause. So both keep the pace that the player wants.
 fn distance(setting: [f64; 2]) -> f64 {
     pause_range(setting).0 / 2.0
@@ -556,6 +572,10 @@ pub struct Bot {
     round: Round,
     /// The app does not look for new friends before this.
     next_stroll: Instant,
+    /// When the day of the game ends, and whose farms had their poop until then.
+    pooped: (f64, HashSet<String>),
+    /// The app leaves no poop by itself before this.
+    next_poop: Instant,
 }
 
 impl Bot {
@@ -565,7 +585,7 @@ impl Bot {
             .tls_connector(Arc::new(tls))
             .timeout(Duration::from_secs(20))
             .build();
-        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, contest_fishing: false, dug: None, contest_start: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now() })
+        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, contest_fishing: false, dug: None, contest_start: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now(), pooped: Default::default(), next_poop: Instant::now() })
     }
 
     /// `hello` is the first entry in the log.
@@ -796,6 +816,9 @@ impl Bot {
     /// Copies a game state into what the window shows.
     pub fn apply(&self, game: &Value) {
         let Some(plots) = game["me"]["plots"].as_array() else { return };
+        if let Some(pid) = game["me"]["pid"].as_str() {
+            own().insert(pid.to_owned());
+        }
         let mut shared = lock(&self.state);
         if let Some(name) = game["me"]["name"].as_str() {
             shared.name = name.to_owned();
@@ -810,6 +833,7 @@ impl Bot {
         shared.next_plot = next["price"].as_i64().zip(next["level"].as_i64());
         shared.casts_left = game["me"]["casts_left"].as_i64().unwrap_or(0);
         shared.help_left = game["me"]["help_left"].as_i64().unwrap_or(0);
+        shared.poop_left = game["me"]["poop_left"].as_i64().unwrap_or(0);
         shared.big_fish &= !game["me"]["pending_cast"].is_null();
         shared.plots = plots
             .iter()
@@ -870,6 +894,8 @@ impl Bot {
                 .iter()
                 .map(|n| Neighbor {
                     pid: n["pid"].as_str().unwrap_or_default().into(),
+                    friend: is_true(&n["friend"]) && !is_true(&n["author"]),
+                    name: menu::text(&n["name"]).to_owned(),
                     label: friends::who(n),
                     level: n["level"].as_i64().unwrap_or(0),
                     dog: is_true(&n["dog"]),
@@ -891,6 +917,7 @@ impl Bot {
             return Err(message(&game).to_owned());
         }
         self.apply(&game);
+        self.notice_day(&game);
         let spot = plan::fishing_spot(&game, &game["catalog"]["spots"]).map(|(id, bounty)| (id.to_owned(), bounty));
         let contest = &game["contest"];
         let until_contest = contest["start"].as_f64().unwrap_or(0.0) - game["now"].as_f64().unwrap_or_else(now);
@@ -965,6 +992,7 @@ impl Bot {
             let Some(request) = next else { return };
             let result = match request.route {
                 "/help" => self.help(&request),
+                "/poop" => self.poop(&request),
                 "/friend" => self.send(&request).map(|done| if done { self.settle(&request, true) }),
                 _ => self.send(&request).map(drop),
             };
@@ -1039,6 +1067,49 @@ impl Bot {
         }
         if dry == 0 {
             self.log(if pids.len() == 1 { "帮浇水：这家现在没有要浇的菜" } else { "帮浇水：现在没有哪家要浇水" });
+        }
+        Ok(())
+    }
+
+    /// On a new day of the game, every friend can get a poop again.
+    fn notice_day(&mut self, game: &Value) {
+        let end = game["day_end"].as_f64().unwrap_or(0.0);
+        if end != self.pooped.0 {
+            self.pooped = (end, HashSet::new());
+        }
+    }
+
+    /// Whose farms get a poop today.
+    fn poops_today(&self) -> Vec<Neighbor> {
+        let shared = lock(&self.state);
+        let (day, done) = &self.pooped;
+        friends::poop_today(&shared.neighbors, &own(), done, shared.poop_left, *day).into_iter().cloned().collect()
+    }
+
+    /// The game allows one a day for each farm, so there is no other try until tomorrow, whatever it answers.
+    fn poop_at(&mut self, friend: &Neighbor) -> Result<(), String> {
+        // One of the twelve places in front of the plots, where visitors stand.
+        let place = between(0.0, 11.9) as i64;
+        let body = json!({"pid": friend.pid, "x": 132 + 56 * (place % 3), "y": 206 + 48 * (place / 3)});
+        self.send(&Request { body, ..friends::poop(&json!({"name": friend.name})) })?;
+        self.pooped.1.insert(friend.pid.clone());
+        self.next_poop = Instant::now() + friends::POOP_PAUSE;
+        Ok(())
+    }
+
+    /// Goes to one friend, or to everybody who gets a poop today.
+    fn poop(&mut self, request: &Request) -> Result<(), String> {
+        let friends = match request.body["pid"].as_str() {
+            Some(pid) => lock(&self.state).neighbors.iter().filter(|n| n.pid == pid).cloned().collect(),
+            None => self.poops_today(),
+        };
+        if friends.is_empty() {
+            self.log("拉屎：今天没有还能拉的好友");
+        }
+        for friend in friends {
+            self.visit(&friend.pid)?;
+            pause(800, 1500);
+            self.poop_at(&friend)?;
         }
         Ok(())
     }
@@ -1507,6 +1578,10 @@ impl Bot {
             }
             if self.config().help {
                 self.water_for(&neighbor.pid, &farm)?;
+            }
+            let poops = self.config().poop && Instant::now() >= self.next_poop;
+            if poops && self.poops_today().iter().any(|friend| friend.pid == neighbor.pid) {
+                self.poop_at(&neighbor)?;
             }
             pause(800, 1600);
         }
@@ -2182,6 +2257,82 @@ mod tests {
         ask("owl");
         assert_eq!(load_config(84).unwrap().asked.len(), 2);
         let _ = std::fs::remove_file(config_file(84));
+    }
+
+    /// A game with two friends and its author nearby. The hen had a poop today already. Also returns whose farms were looked at
+    /// and who got one, and when the day of the game ends.
+    fn village(slot: usize, poop: bool) -> (Bot, Receiver<String>, Arc<Mutex<f64>>) {
+        let ((told, asked), left, day) = (channel(), Mutex::new(9), Arc::new(Mutex::new(2e9)));
+        let end = day.clone();
+        let server = game(move |route, body| {
+            if let Some(pid) = route.strip_prefix("/visit/") {
+                told.send(format!("look {pid}")).unwrap();
+                return json!({"ok": true, "now": now(), "neighbor": {"pid": pid, "plots": []}});
+            }
+            let (new, mut left) = (body["pid"] != "hen", left.lock().unwrap());
+            if route == "/poop" {
+                let place = |part: &str, most: i64| body[part].as_i64().is_some_and(|at| (100..most).contains(&at));
+                told.send(format!("poop {}", if place("x", 260) && place("y", 360) { menu::text(&body["pid"]) } else { "nowhere" })).unwrap();
+                *left -= new as i64;
+            }
+            let near = |pid: &str, author: bool| json!({"pid": pid, "name": pid, "farm_name": "", "friend": true, "author": author});
+            let me = json!({"pid": "me", "plots": [], "poop_left": *left});
+            let state = json!({"now": now(), "day_end": *end.lock().unwrap(), "me": me, "neighbors": [near("fox", false), near("hen", false), near("author", true)]});
+            let msg = if new { "拉了一坨" } else { "今天已经在这家拉过了" };
+            if route == "/poop" { json!({"ok": new, "msg": msg, "state": state}) } else { state }
+        });
+        let _ = std::fs::remove_file(log_file(slot));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), poop, ..Default::default() };
+        let state = Arc::new(Mutex::new(Shared { slot, config, ..Default::default() }));
+        (Bot { server, ..Bot::new(state).unwrap() }, asked, day)
+    }
+
+    #[test]
+    fn leaves_one_poop_a_day_at_every_friend() {
+        let (mut bot, asked, day) = village(86, true);
+        let round = |bot: &mut Bot| {
+            bot.check().unwrap();
+            asked.try_iter().filter(|deed| deed.starts_with("poop")).collect::<Vec<_>>()
+        };
+        let mut deeds = round(&mut bot);
+        assert_eq!(deeds.len(), 1, "no more than one for each round: {deeds:?}");
+        bot.next_poop = Instant::now();
+        bot.scans.clear();
+        deeds.extend(round(&mut bot));
+        deeds.sort();
+        assert_eq!(deeds, ["poop fox", "poop hen"]);
+        assert_eq!(bot.poops_today().len(), 0, "the hen had one today, so there is no other try");
+        assert_eq!(lock(&bot.state).poop_left, 8);
+
+        *day.lock().unwrap() = 3e9;
+        assert!(round(&mut bot).is_empty(), "it is too early to look at anybody again");
+        assert_eq!(bot.poops_today().len(), 2, "on a new day everybody but the author");
+        let first = |bot: &Bot| bot.poops_today()[0].pid.clone();
+        let mut next_day = || {
+            bot.pooped.0 += 1.0;
+            first(&bot)
+        };
+        assert!((0..60).any(|_| next_day() == "fox"), "they take turns");
+        bot.apply(&json!({"me": {"pid": "hen", "plots": [], "poop_left": 8}}));
+        assert_eq!(first(&bot), "hen", "another farm of the player comes first");
+        let _ = std::fs::remove_file(log_file(86));
+    }
+
+    #[test]
+    fn the_buttons_leave_a_poop_at_once() {
+        let (mut bot, asked, _) = village(87, false);
+        bot.check().unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["look fox", "look hen", "look author"], "the switch is off");
+        let mut press = |person: Value| {
+            lock(&bot.state).requests.push_back(friends::poop(&person));
+            bot.run_requests();
+            let last = lock(&bot.state).log[0].split_once('|').unwrap().1.to_owned();
+            (asked.try_iter().collect::<Vec<_>>().join(", "), last)
+        };
+        assert_eq!(press(json!({"pid": "hen", "name": "hen"})), ("look hen, poop hen".into(), "拉屎 hen：今天已经在这家拉过了".into()));
+        assert_eq!(press(Value::Null), ("look fox, poop fox".into(), "拉屎 fox：拉了一坨".into()), "everybody who did not have one");
+        assert_eq!(press(Value::Null), (String::new(), "拉屎：今天没有还能拉的好友".into()));
+        let _ = std::fs::remove_file(log_file(87));
     }
 
     #[test]

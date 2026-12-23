@@ -3,15 +3,19 @@
 //! Crops can be stolen from neighbors and from friends. Everybody on the same server is a neighbor already, so the app
 //! looks for friends elsewhere.
 
-use crate::bot::Config;
+use crate::bot::{Config, Neighbor};
 use crate::menu::{is_true, list, number, text, Request};
 use serde_json::{json, Value};
+use std::collections::{BTreeSet, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 /// Between two looks at a farm that the game picks.
 pub const STROLL: Duration = Duration::from_secs(10 * 60);
 /// The break after the game refused a request. It does not tell how many it allows.
 pub const REFUSED: Duration = Duration::from_secs(60 * 60);
+/// Between two poops that the app leaves by itself, so that they are spread over several rounds.
+pub const POOP_PAUSE: Duration = Duration::from_secs(60);
 const SPARE: i64 = 5; // Places that stay free for people whom the player adds
 const LEAST_LEVEL: i64 = 8; // What grows on farms below that is hardly worth the way
 const STILL_PLAYS: f64 = 12.0 * 3600.0; // Who planted nothing for longer than this will hardly answer
@@ -33,6 +37,26 @@ pub fn request(op: &str, person: &Value) -> Request {
         _ => "删好友",
     };
     Request { name: format!("{what} {}", text(&person["name"])), route: "/friend", body: json!({"op": op, "pid": person["pid"]}) }
+}
+
+/// Leaves a poop at one farm, or without a person at every farm that gets one today.
+pub fn poop(person: &Value) -> Request {
+    let name = format!("拉屎 {}", text(&person["name"]));
+    Request { name: name.trim_end().to_owned(), route: "/poop", body: json!({"pid": person["pid"]}) }
+}
+
+/// Whose farms get a poop today, as many as the game still allows. The player's own farms come first, because the fertilizer
+/// stays with the player. The others take turns from day to day.
+pub fn poop_today<'a>(near: &'a [Neighbor], own: &BTreeSet<String>, done: &HashSet<String>, left: i64, day: f64) -> Vec<&'a Neighbor> {
+    let turn = |pid: &str| {
+        let mut hasher = DefaultHasher::new();
+        (pid, day.to_bits()).hash(&mut hasher);
+        hasher.finish()
+    };
+    let mut friends: Vec<&Neighbor> = near.iter().filter(|n| n.friend && !done.contains(&n.pid)).collect();
+    friends.sort_by_key(|n| (!own.contains(&n.pid), turn(&n.pid)));
+    friends.truncate(left.max(0) as usize);
+    friends
 }
 
 /// Says yes to everybody who asks, and takes back what the app asked long ago.
@@ -131,6 +155,23 @@ mod tests {
         assert!(is_worth_asking(&farm(9, 1.0, false), NOW, &careful));
         assert!(!is_worth_asking(&farm(9, 1.0, true), NOW, &careful), "the app would not steal there");
         assert!(is_worth_asking(&farm(9, 1.0, true), NOW, &Config { steal: false, ..careful }));
+    }
+
+    #[test]
+    fn every_friend_gets_a_poop_in_turn_and_the_own_farms_first() {
+        let near = |pid: &str, friend: bool| Neighbor { pid: pid.to_owned(), friend, ..Default::default() };
+        let mut people: Vec<Neighbor> = (0..20).map(|i| near(&format!("a{i}"), true)).collect();
+        people.extend([near("stranger", false), near("mine", true)]);
+        let own = ["mine", "far away"].map(str::to_owned).into();
+        let today = |done: &[String], left: i64, day: f64| -> Vec<String> {
+            poop_today(&people, &own, &done.iter().cloned().collect(), left, day).into_iter().map(|n| n.pid.clone()).collect()
+        };
+        let first = today(&[], 10, 1.0);
+        assert_eq!((first.len(), first.first().map(String::as_str)), (10, Some("mine")));
+        assert_eq!(today(&[], 99, 1.0).len(), 21, "a stranger gets none");
+        assert_eq!(today(&first[..4], 6, 1.0), first[4..], "the others keep their places");
+        assert_ne!(today(&[], 10, 2.0), first, "other friends have their turn on the next day");
+        assert!(today(&[], 0, 1.0).is_empty());
     }
 
     #[test]

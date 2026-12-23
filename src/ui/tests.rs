@@ -18,7 +18,7 @@ const WIDTHS: [f32; 4] = [820.0, 1060.0, 1450.0, 1900.0];
 const EVERY_PAGE: [&str; 13] =
     ["总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "邻居", "奖励和升级", "收支", "设置"];
 /// Each switch with the setting that it must change.
-const SWITCHES: [(&str, &str); 40] = [
+const SWITCHES: [(&str, &str); 41] = [
     ("收获", "harvest"), ("播种", "plant"), ("浇水", "water"), ("施肥", "fertilize"), ("买肥料", "buy_fertilizer"),
     ("先种订单缺的菜", "plant_for_orders"), ("开新地", "buy_plots"), ("采集和打扫", "gather"), ("抓虫", "bugs"),
     ("照看动物", "tend_animals"), ("喂零食", "treats"), ("买动物、扩栏位", "buy_animals"), ("换更好的动物", "swap_animals"),
@@ -27,7 +27,7 @@ const SWITCHES: [(&str, &str); 40] = [
     ("卖给求购的人", "sell_wanted"), ("交公会订单", "club"),
     ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("挖矿", "mine"),
     ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("偷菜", "steal"), ("跳过有狗的农场", "skip_dogs"), ("帮邻居浇水", "help"),
-    ("自动加好友", "friends"),
+    ("自动加好友", "friends"), ("给好友拉屎", "poop"),
     ("领奖励", "claim_rewards"), ("凑每日任务的货", "tasks"), ("捐给博物馆", "donate"), ("买升级", "upgrade"),
     ("解锁英雄", "heroes"), ("去健身房", "gym"),
 ];
@@ -219,7 +219,7 @@ fn busy_farm(slot: usize, name: &str) -> ((State, Sender<()>), Receiver<()>) {
     shared.menu = crate::menu::sections(&game, &catalog, &wheat());
     shared.level = 4;
     shared.gold = 300;
-    shared.neighbors = vec![Neighbor { pid: "a".into(), label: "甲的农场 (一个名字特别特别长长到一行里怎么也放不下的邻居)".into(), level: 3, dog: true, stealable: 0 }];
+    shared.neighbors = vec![Neighbor { pid: "a".into(), label: "甲的农场 (一个名字特别特别长长到一行里怎么也放不下的邻居)".into(), level: 3, dog: true, ..Default::default() }];
     shared.contest = "大赛 312 分，第 4 名，还剩 12 竿".into();
     let time = now();
     shared.next_free.insert("a".into(), Some(time + 770.0));
