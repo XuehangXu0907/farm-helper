@@ -5,6 +5,7 @@
 use crate::autos::Auto;
 use crate::bot::{Config, Crop};
 use crate::eta::{self, Served, Time};
+use crate::friends;
 use crate::market;
 use crate::plan::{outlook, pairs, SAME_KIND};
 use crate::thefts;
@@ -18,6 +19,7 @@ const LISTED_CROPS: usize = 8; // The best ones are enough to compare
 pub const SHIP: &str = "货船";
 /// The part that compares the crops.
 pub const CROPS: &str = "种什么赚得多";
+pub const FRIENDS: &str = "好友";
 
 /// One message to the game.
 #[derive(Clone, PartialEq, Debug)]
@@ -54,12 +56,21 @@ impl Choice {
     }
 }
 
+/// When a row is folded away below the others.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fold {
+    Never,
+    /// One of many offers, while it is not possible.
+    Impossible,
+    /// Somebody on a long list that is seldom needed.
+    Always,
+}
+
 pub struct Row {
     pub name: String,
     pub detail: String,
     pub choices: Vec<Choice>,
-    /// One of many offers. It is folded away while it is not possible.
-    pub offer: bool,
+    pub fold: Fold,
 }
 
 impl Row {
@@ -69,7 +80,11 @@ impl Row {
     }
 
     pub fn is_folded(&self) -> bool {
-        self.offer && self.choices.iter().all(|c| c.request.is_none())
+        match self.fold {
+            Fold::Never => false,
+            Fold::Impossible => self.choices.iter().all(|c| c.request.is_none()),
+            Fold::Always => true,
+        }
     }
 }
 
@@ -126,11 +141,11 @@ pub fn act(name: impl Into<String>, body: Value) -> Request {
 }
 
 fn row(name: impl Into<String>, detail: impl Into<String>, choices: Vec<Choice>) -> Row {
-    Row { name: name.into(), detail: detail.into(), choices, offer: false }
+    Row { name: name.into(), detail: detail.into(), choices, fold: Fold::Never }
 }
 
 fn offer(name: impl Into<String>, detail: impl Into<String>, choices: Vec<Choice>) -> Row {
-    Row { offer: true, ..row(name, detail, choices) }
+    Row { fold: Fold::Impossible, ..row(name, detail, choices) }
 }
 
 fn can(auto: Auto, label: impl Into<String>, request: Request) -> Choice {
@@ -396,6 +411,7 @@ pub fn sections(game: &Value, catalog: &Value, config: &Config) -> Vec<Section> 
         section("矿洞", lister.mine()),
         section("潜水", lister.dive()),
         section("邻居", lister.help()),
+        section(FRIENDS, lister.friends()),
         section("奖励", lister.rewards()),
         section("升级", lister.upgrades()),
     ]
@@ -949,7 +965,8 @@ impl Lister<'_> {
                 level => format!("{level} 级，{}", text(&mine["desc"])),
             };
             let owned = number(&mine["level"]) > 0;
-            rows.push(Row { offer: !owned, ..row(text(&pet["name"]), detail, choices) });
+            let fold = if owned { Fold::Never } else { Fold::Impossible };
+            rows.push(Row { fold, ..row(text(&pet["name"]), detail, choices) });
         }
         rows
     }
@@ -992,6 +1009,37 @@ impl Lister<'_> {
             let choice = self.buy("", number(&decor["price"]), number(&decor["level"]), request);
             rows.push(offer(text(&decor["name"]), text(&decor["desc"]), vec![if owned { cannot("已经有了") } else { choice }]));
         }
+        rows
+    }
+
+    /// Who wants to be friends, and folded away everybody else whom the player knows.
+    fn friends(&self) -> Vec<Row> {
+        let friends = &self.game["friends"];
+        if !friends.is_object() {
+            return vec![];
+        }
+        let (count, most, open) = (number(&friends["count"]), number(&friends["max"]), list(&friends["out"]).count() as i64);
+        let left = most - count - open;
+        let mut now = format!("{count}/{most} 个");
+        if open > 0 {
+            now += &format!("，等 {open} 个人回应");
+        }
+        if self.config.friends && left > 0 && !friends::has_room(friends) {
+            now += &format!("。不再主动加人，剩下的 {left} 个位子留给你自己用");
+        }
+        let about = |person: &Value, what: &str, choices| row(friends::who(person), format!("{} 级，{what}", number(&person["level"])), choices);
+        let accept = |person| when(count < most, can(Auto::Friends, "同意", friends::request("accept", person)));
+        let mut rows = vec![row("现在", now, vec![])];
+        rows.extend(list(&friends["in"]).map(|p| about(p, "想加你", vec![accept(p), option("拒绝", friends::request("decline", p))])));
+
+        let waiting = list(&friends["out"]).map(|p| about(p, "还没回应", vec![option("撤回", friends::request("cancel", p))]));
+        let (close, others): (Vec<&Value>, Vec<&Value>) = list(&self.game["neighbors"]).partition(|p| is_true(&p["friend"]));
+        // The author of the game is everybody's friend.
+        let close = close.into_iter().filter(|p| !is_true(&p["author"])).map(|p| about(p, "是好友", vec![ask("删好友", friends::request("remove", p))]));
+        let asked = |person: &&Value| list(&friends["in"]).chain(list(&friends["out"])).any(|p| p["pid"] == person["pid"]);
+        let others = others.into_iter().filter(|p| !asked(p));
+        let others = others.map(|p| about(p, "是邻居", vec![when(count < most, option("加好友", friends::request("add", p)))]));
+        rows.extend(waiting.chain(close).chain(others).map(|row| Row { fold: Fold::Always, ..row }));
         rows
     }
 
@@ -1132,6 +1180,39 @@ mod tests {
         assert_eq!(rows.iter().map(|r| r.is_todo(&config)).collect::<Vec<_>>(), [true, false]);
         assert_eq!(rows[0].choices[0].request.as_ref().unwrap().body, json!({"pid": null, "what": "water", "left": 5}));
         assert!(help(0).iter().all(|r| !r.is_todo(&config)) && help(0)[1].is_folded() && !help(0)[0].is_folded());
+    }
+
+    #[test]
+    fn lists_who_is_a_friend_and_who_can_become_one() {
+        let person = |pid: &str, friend: bool, author: bool| json!({"pid": pid, "name": pid, "farm_name": "", "level": 9, "friend": friend, "author": author});
+        let friends = |count: i64, config: &Config| {
+            let game = json!({"me": {}, "neighbors": [person("甲", true, false), person("作者", true, true), person("乙", false, false), person("丙", false, false)],
+                "friends": {"count": count, "max": 50, "in": [person("丁", false, false)], "out": [person("丙", false, false), person("戊", false, false)]}});
+            sections(&game, &catalog(), config).into_iter().find(|s| s.title == FRIENDS).unwrap().rows
+        };
+        let config = Config::default();
+        let rows = friends(12, &config);
+        let told: Vec<_> = rows.iter().map(|r| {
+            let buttons: Vec<_> = r.choices.iter().map(|c| (c.label.as_str(), c.request.as_ref().map_or("", |r| text(&r.body["op"])), c.kind)).collect();
+            (r.name.as_str(), r.detail.as_str(), buttons, r.is_folded())
+        }).collect();
+        assert_eq!(told, [
+            ("现在", "12/50 个，等 2 个人回应", vec![], false),
+            ("丁", "9 级，想加你", vec![("同意", "accept", Kind::Todo(Auto::Friends)), ("拒绝", "decline", Kind::Option)], false),
+            ("丙", "9 级，还没回应", vec![("撤回", "cancel", Kind::Option)], true),
+            ("戊", "9 级，还没回应", vec![("撤回", "cancel", Kind::Option)], true),
+            ("甲", "9 级，是好友", vec![("删好友", "remove", Kind::Spend)], true),
+            ("乙", "9 级，是邻居", vec![("加好友", "add", Kind::Option)], true),
+        ], "the author stays a friend for good");
+        assert!(rows[1].is_todo(&config) && !rows[1].is_todo(&Config { friends: true, ..Default::default() }));
+
+        let full = friends(50, &config);
+        assert!(full[1].choices[0].request.is_none() && full[1].choices[1].request.is_some() && full[5].choices[0].request.is_none());
+        let detail = |count: i64, on: bool| friends(count, &Config { friends: on, ..Default::default() })[0].detail.clone();
+        assert_eq!(detail(43, true), "43/50 个，等 2 个人回应。不再主动加人，剩下的 5 个位子留给你自己用");
+        assert_eq!([detail(42, true), detail(43, false)], ["42/50 个，等 2 个人回应", "43/50 个，等 2 个人回应"]);
+        let old = sections(&json!({"me": {}, "neighbors": []}), &catalog(), &config);
+        assert!(old.iter().find(|s| s.title == FRIENDS).unwrap().rows.is_empty(), "the game told nothing about friends");
     }
 
     #[test]

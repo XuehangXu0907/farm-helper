@@ -10,7 +10,7 @@ mod version;
 use crate::autos::Auto;
 use crate::bot::{self, lock, now, Shared, State};
 use crate::income;
-use crate::menu::{self, grouped, minutes_text, Request, Row};
+use crate::menu::{self, grouped, minutes_text, Fold, Request, Row};
 use crate::start::Start;
 use crate::thefts;
 use crate::theme::{bold, regular, *};
@@ -69,16 +69,17 @@ const PAGES: [(&str, [&[Part]; 2]); 10] = {
         ("买卖", [&[Part("仓库", &[Sell])], &[Part("求购和摆摊", &[Market, SellWanted, Stall]), Part("商店", &[])]]),
         ("钓鱼", [&[Part("钓鱼", &[Fish, LandBigFish, Contest])], &[Part("鱼饵", &[])]]),
         ("矿洞和潜水", [&[Part("矿洞", &[Mine, MineFood])], &[Part("潜水", &[Dive])]]),
-        ("邻居", [&[Part(NEIGHBORS, &[Steal, SkipDogs, Help])], &[Part(THEFTS, &[])]]),
+        ("邻居", [&[Part(NEIGHBORS, &[Steal, SkipDogs, Help])], &[Part(menu::FRIENDS, &[Friends]), Part(THEFTS, &[])]]),
         ("奖励和升级", [&[Part("奖励", &[Rewards, Tasks, Donate])], &[Part("升级", &[Upgrade, Heroes, Gym])]]),
         ("收支", [&[Part(BALANCE, &[]), Part(EARNINGS, &[]), Part(SPENDING, &[])], &[Part(AMOUNTS, &[])]]),
     ]
 };
 
 /// What the app leaves to the player on the page of the game, and why.
-const ONLY_ON_THE_PAGE: [(&str, &str); 5] = [
+const ONLY_ON_THE_PAGE: [(&str, &str); 6] = [
     ("刮刮乐、赛跑下注", "拿金币碰运气，应用不代做"),
     ("留言、写信、漂流瓶、告示牌", "会发给别人看，要自己写"),
+    ("按编号加好友", "要输对方的编号"),
     ("自己定价摆摊", "加价很难卖掉，应用只摆没别的用处的东西"),
     ("英雄换装、皮肤、布置农场", "要看着画面挑"),
     ("拔菜、种树砍树、加急加工", "用得少，做了不能反悔"),
@@ -235,14 +236,20 @@ impl App {
         let mut config = lock(&self.farms[self.current].state).config.clone();
         config.farm_url.clear();
         config.never_steal.clear();
+        config.asked.clear();
+        config.not_friends.clear();
         let (state, wake) = bot::start(slot, Ok(config), Start::default().hello());
         self.farms.push(FarmView::new(state, wake));
         self.current = self.farms.len() - 1;
     }
 
     fn remove(&mut self) {
-        let slot = lock(&self.farms[self.current].state).slot;
-        if let Err(error) = bot::forget_farm(slot) {
+        // While this holds the state, the worker cannot save the settings once more.
+        let forgotten = {
+            let shared = lock(&self.farms[self.current].state);
+            bot::forget_farm(shared.slot)
+        };
+        if let Err(error) = forgotten {
             self.farms[self.current].save_error = Some(error);
             return;
         }
@@ -360,6 +367,11 @@ fn entry(ui: &mut Ui, selected: bool, title: &str, count: usize) -> bool {
     response.clicked()
 }
 
+/// A row that only tells something.
+fn fact(name: &str, detail: impl Into<String>) -> Row {
+    Row { name: name.into(), detail: detail.into(), choices: vec![], fold: Fold::Never }
+}
+
 /// What is left of today, from all over the farm.
 fn today(shared: &Shared) -> Vec<Row> {
     let find = |title: &str, name: Option<&str>| {
@@ -387,22 +399,21 @@ fn today(shared: &Shared) -> Vec<Row> {
         (menu::SHIP, find("货船和公会", Some(menu::SHIP)).map(detail)),
     ];
     let known = facts.into_iter().filter_map(|(name, detail)| Some((name, detail?)));
-    known.map(|(name, detail)| Row { name: name.into(), detail, choices: vec![], offer: false }).collect()
+    known.map(|(name, detail)| fact(name, detail)).collect()
 }
 
 /// What the app itself knows about a part.
 fn facts(title: &str, shared: &Shared) -> Vec<Row> {
-    let row = |name: &str, detail: String| Row { name: name.into(), detail, choices: vec![], offer: false };
     match title {
         "钓鱼" => {
-            let mut rows = vec![row("今天", format!("还剩 {} 竿，启动后钓到 {} 条", shared.casts_left, shared.fish_caught))];
+            let mut rows = vec![fact("今天", format!("还剩 {} 竿，启动后钓到 {} 条", shared.casts_left, shared.fish_caught))];
             if !shared.contest.is_empty() {
-                rows.push(row("大赛", shared.contest.clone()));
+                rows.push(fact("大赛", shared.contest.clone()));
             }
             rows
         }
-        "升级" if !shared.upgrades.is_empty() => vec![row("现在", shared.upgrades.clone())],
-        NEIGHBORS => vec![row("启动后", format!("偷到 {} 个，被咬 {} 次", shared.stolen, shared.bitten))],
+        "升级" if !shared.upgrades.is_empty() => vec![fact("现在", shared.upgrades.clone())],
+        NEIGHBORS => vec![fact("启动后", format!("偷到 {} 个，被咬 {} 次", shared.stolen, shared.bitten))],
         _ => vec![],
     }
 }
@@ -712,7 +723,7 @@ impl FarmView {
             let last = columns.len() - 1;
             let ui = &mut columns[last];
             heading(ui, "要在网页上做的");
-            let rows = ONLY_ON_THE_PAGE.map(|(what, why)| Row { name: what.into(), detail: why.into(), choices: vec![], offer: false });
+            let rows = ONLY_ON_THE_PAGE.map(|(what, why)| fact(what, why));
             action_rows(ui, &rows.iter().collect::<Vec<_>>(), |_| true, &[], &mut None);
             ui.add_space(8.0);
             if ui.button("打开农场网页").clicked() {

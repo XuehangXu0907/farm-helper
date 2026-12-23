@@ -2,7 +2,7 @@
 
 use crate::autos::Auto;
 use crate::bot::{now, Config, Crop, Neighbor, Shared, AUTO_CROP, STEAL_PAUSE};
-use crate::menu::{minutes_text, Choice, Kind, Request, Row};
+use crate::menu::{minutes_text, Choice, Fold, Kind, Request, Row};
 use crate::thefts::{self, Theft};
 use crate::theme::{bold, regular, *};
 use eframe::egui::text::{LayoutJob, TextFormat};
@@ -228,8 +228,11 @@ pub fn part_rows(ui: &mut Ui, part: &str, rows: &[&Row], unfold: bool, busy: &[&
     let mut pressed = action_list(ui, &open, names, |_| true, busy, confirm);
     if !folded.is_empty() {
         ui.add_space(6.0);
-        let title = RichText::new(format!("现在做不了的 {} 项", folded.len())).color(MUTED);
-        egui::CollapsingHeader::new(title).id_salt(part).default_open(unfold).show_unindented(ui, |ui| {
+        let title = match folded[0].fold {
+            Fold::Always => format!("名单，{} 人", folded.len()),
+            _ => format!("现在做不了的 {} 项", folded.len()),
+        };
+        egui::CollapsingHeader::new(RichText::new(title).color(MUTED)).id_salt(part).default_open(unfold).show_unindented(ui, |ui| {
             pressed = pressed.take().or(action_list(ui, &folded, names, |_| true, busy, confirm));
         });
     }

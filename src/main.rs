@@ -7,6 +7,7 @@ mod bugs;
 mod costs;
 mod dive;
 mod eta;
+mod friends;
 mod income;
 mod land;
 mod market;

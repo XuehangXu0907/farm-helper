@@ -18,7 +18,7 @@ const WIDTHS: [f32; 4] = [820.0, 1060.0, 1450.0, 1900.0];
 const EVERY_PAGE: [&str; 13] =
     ["总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "邻居", "奖励和升级", "收支", "设置"];
 /// Each switch with the setting that it must change.
-const SWITCHES: [(&str, &str); 38] = [
+const SWITCHES: [(&str, &str); 39] = [
     ("收获", "harvest"), ("播种", "plant"), ("浇水", "water"), ("施肥", "fertilize"), ("买肥料", "buy_fertilizer"),
     ("先种订单缺的菜", "plant_for_orders"), ("开新地", "buy_plots"), ("采集和打扫", "gather"), ("抓虫", "bugs"),
     ("照看动物", "tend_animals"), ("喂零食", "treats"), ("买动物、扩栏位", "buy_animals"), ("换更好的动物", "swap_animals"),
@@ -27,6 +27,7 @@ const SWITCHES: [(&str, &str); 38] = [
     ("卖给求购的人", "sell_wanted"),
     ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("挖矿", "mine"),
     ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("偷菜", "steal"), ("跳过有狗的农场", "skip_dogs"), ("帮邻居浇水", "help"),
+    ("自动加好友", "friends"),
     ("领奖励", "claim_rewards"), ("凑每日任务的货", "tasks"), ("捐给博物馆", "donate"), ("买升级", "upgrade"),
     ("解锁英雄", "heroes"), ("去健身房", "gym"),
 ];
@@ -130,12 +131,13 @@ impl Window {
         self.click_at(place.center());
     }
 
-    /// Opens the lists of what is not possible now.
+    /// Opens the lists that are folded away.
     fn unfold(&mut self) {
-        let lists = self.texts().iter().filter(|(text, _)| text.starts_with("现在做不了的")).count();
+        let is_title = |text: &str| text.starts_with("现在做不了的") || text.starts_with("名单");
+        let lists = self.texts().iter().filter(|(text, _)| is_title(text)).count();
         for i in 0..lists {
             // Each open list moves the next one.
-            let place = self.texts().iter().filter(|(text, _)| text.starts_with("现在做不了的")).nth(i).unwrap().1;
+            let place = self.texts().iter().filter(|(text, _)| is_title(text)).nth(i).unwrap().1;
             let before = self.texts().len();
             self.click_at(place.center());
             (0..15).for_each(|_| drop(self.draw(vec![]))); // They open with a short movement
@@ -161,7 +163,15 @@ impl Window {
 }
 
 fn farm(slot: usize, name: &str) -> ((State, Sender<()>), Receiver<()>) {
-    let config = Config { farm_url: format!("https://farm/{name}"), dive: true, never_steal: ["friend".to_owned()].into(), ..Default::default() };
+    let people = || ["friend".to_owned()];
+    let config = Config {
+        farm_url: format!("https://farm/{name}"),
+        dive: true,
+        never_steal: people().into(),
+        asked: people().map(|pid| (pid, 1)).into(),
+        not_friends: people().into(),
+        ..Default::default()
+    };
     let shared = Shared { slot, name: name.into(), config, ..Default::default() };
     let (wake, worker) = channel();
     ((Arc::new(Mutex::new(shared)), wake), worker)
@@ -176,7 +186,9 @@ const LIMIT: &str = "还剩 591/729 点，08:00 恢复";
 
 /// A farm with something on every page: things to do, a long order, and offers that are not possible.
 fn game() -> (Value, Value) {
-    let game = json!({"now": 100.0, "gold": 300, "neighbors": [{"pid": "a", "farm_name": "甲的农场", "level": 3}],
+    let game = json!({"now": 100.0, "gold": 300, "neighbors": [{"pid": "a", "farm_name": "甲的农场", "name": "甲", "level": 3, "friend": true}],
+        "friends": {"count": 1, "max": 50, "in": [{"pid": "c", "farm_name": "丙的农场", "name": "一个名字特别特别长长到一行里怎么也放不下的陌生人", "level": 12}],
+            "out": [{"pid": "d", "farm_name": "", "name": "丁", "level": 9}, {"pid": "e", "farm_name": "一座名字特别特别长长到一行里怎么也放不下的农场", "name": "戊", "level": 21}]},
         "wants_market": [{"pid": "a", "name": "一个名字特别特别长长到一行里怎么也放不下的邻居", "slot": 0, "item": "goose_down", "n": 2, "price": 9},
             {"pid": "b", "name": "乙", "slot": 1, "item": "honey_jelly", "n": 200, "price": 50}],
         "clubs": [{"guild": "g", "done": false, "items": [{"id": "egg", "need": 10, "got": 6}]}],
@@ -328,7 +340,7 @@ fn asks_only_for_what_the_app_will_not_do_itself() {
     lock(&state).config.tend_animals = true;
     assert!(window.shows("要你动手的") && !window.shows("收 1 只"), "the app collects it with the next check");
     let mut config = lock(&state).config.clone();
-    (config.gather, config.help, config.collect_crafts) = (true, true, true);
+    (config.gather, config.help, config.collect_crafts, config.friends) = (true, true, true, true);
     (config.harvest, config.plant) = (true, true);
     lock(&state).config = config;
     assert!(!window.shows("要你动手的"));
@@ -629,6 +641,29 @@ fn helps_the_neighbor_in_whose_line_the_button_is() {
 }
 
 #[test]
+fn the_player_can_answer_and_take_back_requests_to_be_friends() {
+    let (farm, _worker) = busy_farm(0, "甲");
+    let state = farm.0.clone();
+    let mut window = Window::new(vec![farm], 1450.0);
+    assert!(window.shows("同意"), "it is among what the player has to do");
+    lock(&state).config.friends = true;
+    assert!(!window.shows("同意"), "the app does it with the next check");
+    window.click("邻居");
+    assert!(window.shows("1/50 个，等 2 个人回应") && window.shows("同意") && window.shows("拒绝"));
+    assert!(window.shows("名单，3 人") && !window.shows("撤回"), "the long list is folded away");
+    window.unfold();
+    assert!(window.shows("丁") && window.shows("9 级，还没回应") && window.shows("撤回"));
+    let pressed = || lock(&state).requests.back().map(|r| (r.name.clone(), r.route, r.body.clone()));
+    window.click("删好友");
+    assert_eq!(pressed(), None, "it asks again first");
+    std::thread::sleep(CONFIRM_DELAY);
+    window.click("确定删好友？");
+    assert_eq!(pressed(), Some(("删好友 甲".into(), "/friend", json!({"op": "remove", "pid": "a"}))));
+    window.click("拒绝");
+    assert_eq!(pressed().unwrap().2, json!({"op": "decline", "pid": "c"}));
+}
+
+#[test]
 fn all_lists_of_a_page_are_equally_wide() {
     fn shaded(shape: &Shape, found: &mut Vec<Rect>) {
         match shape {
@@ -899,7 +934,8 @@ fn looks_after_several_farms() {
     window.click("+ 加农场");
     assert_eq!((window.app.farms.len(), window.app.current), (3, 2));
     let config = lock(&window.app.farms[2].state).config.clone();
-    assert!(config.dive && config.farm_url.is_empty() && config.never_steal.is_empty());
+    assert!(config.dive && config.farm_url.is_empty());
+    assert!(config.never_steal.is_empty() && config.asked.is_empty() && config.not_friends.is_empty(), "these belong to the other farm");
     window.app.farms[2].link = "https://farm/甲/".into();
     window.click("保存链接");
     assert!(window.shows("这个农场已经加过了"));

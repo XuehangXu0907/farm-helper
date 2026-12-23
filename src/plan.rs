@@ -2,6 +2,7 @@
 
 use crate::bot::{Config, AUTO_CROP, MAX_UPGRADE_COST, UPGRADE_RESERVE};
 use crate::eta::{self, Served, Time};
+use crate::friends;
 use crate::market;
 use crate::menu::{act, is_true, item_info, list, needs, number, ready_animals, ready_crafts, rewards, text, waiting_animals, Request};
 use crate::worth::{Worth, ANIMAL_DAYS, DAY};
@@ -261,6 +262,9 @@ pub fn automatic(game: &Value, catalog: &Value, config: &Config) -> Vec<Request>
     let (game, me) = (&game, &game["me"]);
     if config.claim_rewards {
         todo.extend(rewards(game, catalog));
+    }
+    if config.friends {
+        todo.extend(friends::answers(game, config));
     }
     let mut outlook = outlook(game, catalog, config);
     let swapped = |slot: i64| config.skip_orders && swap_reason(slot, &outlook.served).is_some();

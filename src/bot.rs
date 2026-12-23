@@ -5,6 +5,7 @@ use crate::costs::{self, Cost};
 use crate::income::{self, Count, Income};
 use crate::dive::{self, Find, Finds};
 use crate::eta;
+use crate::friends;
 use crate::land;
 use crate::menu::{self, Place, Request, Section};
 use crate::mine;
@@ -25,8 +26,10 @@ pub const MAX_FARMS: usize = 6; // Each one asks the game for news twice a minut
 const GAME: &str = "https://tuoz1bot.com";
 const FARM_PREFIX: &str = "https://tuoz1bot.com/farm/";
 const CHECK_SECONDS: u64 = 30; // Average time between checks
-/// Per-neighbour lookup of ripening times. Shorter than the protection, so every ripe crop is seen in time.
-const SCAN_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// The shortest and the longest time between two looks at a neighbor, in seconds. Shorter than the protection, so every
+/// ripe crop is seen in time.
+const SCAN_INTERVAL: RangeInclusive<u64> = 5 * 60..=12 * 60;
+const SCAN_SHARE: u64 = 12; // Seconds for each neighbor, so that looking at many of them leaves time for the farm
 /// After ripening, only the owner can take a crop for this many seconds. The game does not say when that ends.
 const GUARD: f64 = 900.0;
 const JUST_RIPE: &str = "刚熟"; // The game's reason while a ripe crop is protected
@@ -64,6 +67,7 @@ const REMOVED: &str = "已移除这个农场";
 /// The choice of a crop that leaves it to the app: whatever earns most in a minute.
 pub const AUTO_CROP: &str = "auto";
 const REFUSED_WAIT: Duration = Duration::from_secs(10 * 60); // Before repeating a refused automatic request
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -121,6 +125,13 @@ pub struct Config {
     pub gather: bool,
     /// Waters neighbors' plots while looking at their farms.
     pub help: bool,
+    /// Says yes to people who want to be friends, and asks others.
+    pub friends: bool,
+    /// Whom the app does not ask to be friends any more. After its own request this is when it was sent, in Unix seconds,
+    /// and 0 when there is nothing to take back.
+    pub asked: BTreeMap<String, i64>,
+    /// People who asked or were friends, and to whom the player said no.
+    pub not_friends: BTreeSet<String>,
     pub mine: bool,
     /// Eats spare bread before a trip into the mine.
     pub mine_food: bool,
@@ -172,6 +183,9 @@ impl Default for Config {
             make_goods: false,
             gather: false,
             help: false,
+            friends: false,
+            asked: BTreeMap::new(),
+            not_friends: BTreeSet::new(),
             mine: false,
             mine_food: true,
             breed: false,
@@ -408,6 +422,11 @@ fn steal_pause(setting: [f64; 2]) -> f64 {
     between(least, most)
 }
 
+/// How long the app relies on what it saw at a neighbor.
+fn scan_interval(neighbors: usize) -> Duration {
+    Duration::from_secs((neighbors as u64 * SCAN_SHARE).clamp(*SCAN_INTERVAL.start(), *SCAN_INTERVAL.end()))
+}
+
 fn is_true(value: &Value) -> bool {
     value.as_bool().unwrap_or(false)
 }
@@ -532,6 +551,8 @@ pub struct Bot {
     /// No theft comes before this, in the game's time.
     next_steal: f64,
     round: Round,
+    /// The app does not look for new friends before this.
+    next_stroll: Instant,
 }
 
 impl Bot {
@@ -541,7 +562,7 @@ impl Bot {
             .tls_connector(Arc::new(tls))
             .timeout(Duration::from_secs(20))
             .build();
-        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, contest_fishing: false, dug: None, contest_start: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default() })
+        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, contest_fishing: false, dug: None, contest_start: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now() })
     }
 
     /// `hello` is the first entry in the log.
@@ -846,11 +867,7 @@ impl Bot {
                 .iter()
                 .map(|n| Neighbor {
                     pid: n["pid"].as_str().unwrap_or_default().into(),
-                    label: format!(
-                        "{} ({})",
-                        n["farm_name"].as_str().unwrap_or_default(),
-                        n["name"].as_str().unwrap_or_default()
-                    ),
+                    label: friends::who(n),
                     level: n["level"].as_i64().unwrap_or(0),
                     dog: is_true(&n["dog"]),
                     stealable: n["stealable"].as_i64().unwrap_or(0),
@@ -900,10 +917,11 @@ impl Bot {
             Err(error) => (game, Err(error)),
         };
         let farm = self.tend_farm(game.clone());
-        let jobs = self.do_jobs(game, seen);
+        let jobs = self.do_jobs(game.clone(), seen);
         let upgrade = self.upgrade_farm(&me);
         let neighbors = self.watch_neighbors();
-        let done = plot.and(farm).and(jobs).and(upgrade).and(neighbors);
+        let friends = self.stroll(&game);
+        let done = plot.and(farm).and(jobs).and(upgrade).and(neighbors).and(friends);
         // Crops ripen and goods get ready during a long trip, so the next one waits until the farm is looked after.
         let trips: [fn(&mut Self, &Value) -> Result<(), String>; 3] = [Self::dig, Self::catch_bugs, Self::dive];
         let mut trips_done = Ok(());
@@ -942,7 +960,11 @@ impl Bot {
         loop {
             let next = lock(&self.state).requests.front().cloned();
             let Some(request) = next else { return };
-            let result = if request.route == "/help" { self.help(&request) } else { self.send(&request).map(drop) };
+            let result = match request.route {
+                "/help" => self.help(&request),
+                "/friend" => self.send(&request).map(|done| if done { self.settle(&request, true) }),
+                _ => self.send(&request).map(drop),
+            };
             // It stays in the list until now, so the window shows it as busy.
             lock(&self.state).requests.pop_front();
             if let Err(error) = result {
@@ -976,6 +998,8 @@ impl Bot {
             }
             if !self.send(&job)? {
                 self.refused.insert(key, Instant::now() + refused_wait(&job, game));
+            } else if job.route == "/friend" {
+                self.settle(&job, false);
             }
         }
         Ok(())
@@ -1454,6 +1478,7 @@ impl Bot {
 
     fn watch_neighbors(&mut self) -> Result<(), String> {
         let neighbors = lock(&self.state).neighbors.clone();
+        let interval = scan_interval(neighbors.len());
         for neighbor in neighbors {
             self.run_requests();
             self.steal_on_time();
@@ -1464,7 +1489,7 @@ impl Bot {
             }
             let (stale, tried) = match self.scans.get(&neighbor.pid) {
                 Some(scan) => (
-                    scan.at.elapsed() > SCAN_INTERVAL,
+                    scan.at.elapsed() > interval,
                     scan.tried_at.is_some_and(|at| at.elapsed() < STEAL_RETRY),
                 ),
                 None => (true, false),
@@ -1483,6 +1508,61 @@ impl Bot {
             pause(800, 1600);
         }
         Ok(())
+    }
+
+    /// Looks at a farm that the game picks, and asks its owner to be friends if that is worth it.
+    fn stroll(&mut self, game: &Value) -> Result<(), String> {
+        let config = self.config();
+        if !config.friends || Instant::now() < self.next_stroll || !friends::has_room(&game["friends"]) {
+            return Ok(());
+        }
+        self.next_stroll = Instant::now() + friends::STROLL;
+        let found = self.api("/wander", None)?;
+        let pid = menu::text(&found["pid"]);
+        if pid.is_empty() || friends::is_known(game, &config, pid) {
+            return Ok(());
+        }
+        let seen = self.api(&format!("/visit/{pid}"), None)?;
+        if !friends::is_worth_asking(&seen["neighbor"], self.game_time(), &config) {
+            return Ok(());
+        }
+        pause(800, 1500);
+        // This comes first, so that nobody is asked twice when the answer of the game gets lost.
+        self.keep(|config| config.asked.extend([(pid.to_owned(), now() as i64)]));
+        if !self.send(&friends::request("add", &seen["neighbor"]))? {
+            self.next_stroll = Instant::now() + friends::REFUSED;
+            // Nobody heard of it, so there can be another try.
+            self.keep(|config| {
+                config.asked.remove(pid);
+            });
+        }
+        Ok(())
+    }
+
+    /// Leaves somebody alone after they were answered. What the player says about them also counts when they ask again.
+    fn settle(&self, request: &Request, by_player: bool) {
+        let pid = menu::text(&request.body["pid"]).to_owned();
+        let welcome = ["add", "accept"].contains(&menu::text(&request.body["op"]));
+        self.keep(|config| {
+            config.asked.insert(pid.clone(), 0);
+            if by_player {
+                if welcome { config.not_friends.remove(&pid) } else { config.not_friends.insert(pid) };
+            }
+        });
+    }
+
+    /// Changes something in the settings that later starts of the app have to know.
+    fn keep(&self, change: impl FnOnce(&mut Config)) {
+        let mut shared = lock(&self.state);
+        change(&mut shared.config);
+        // Without its settings the farm was removed meanwhile, and saving them would bring it back.
+        if !config_file(shared.slot).exists() {
+            return;
+        }
+        if let Err(error) = save_config(shared.slot, &shared.config) {
+            drop(shared);
+            self.log(&format!("设置没有保存：{error}"));
+        }
     }
 
     fn visit(&mut self, pid: &str) -> Result<Value, String> {
@@ -1578,6 +1658,9 @@ impl Bot {
 /// How long to wait before a refused request is sent again. An order that is larger than the rest of the daily limit has to
 /// wait for the next day, in case the game does not let the last one go over it.
 fn refused_wait(job: &Request, game: &Value) -> Duration {
+    if job.route == "/friend" {
+        return DAY; // The other one may have as many friends as the game allows
+    }
     let me = &game["me"];
     let order = menu::list(&me["orders"]).find(|o| job.body["action"] == "deliver" && o["slot"] == job.body["slot"]);
     let over = order.is_some_and(|o| menu::number(&o["value"]) > menu::number(&me["day_value_left"]));
@@ -1622,6 +1705,12 @@ mod tests {
         assert_eq!(wait("deliver", 1, 19_000.0), 600, "it fits, so the game had another reason");
         assert_eq!(wait("deliver_daily", 0, 19_000.0), 600);
         assert_eq!(wait("deliver", 0, 1200.0), 600, "never sooner than others");
+    }
+
+    #[test]
+    fn a_person_who_cannot_be_a_friend_now_is_not_answered_again_all_day() {
+        let accept = friends::request("accept", &json!({"pid": "fox", "name": "fox"}));
+        assert_eq!(refused_wait(&accept, &json!({"me": {}})), Duration::from_secs(24 * 60 * 60));
     }
 
     #[test]
@@ -1968,6 +2057,151 @@ mod tests {
         assert_eq!(free_at(&plot(1000.0, false, ripe), 1000.0 + GUARD + WATCH_TIME), None, "the normal checks notice it later");
         assert_eq!(free_at(&plot(1000.0, false, "这一茬你偷过了"), 1010.0 + GUARD), None, "stolen already");
         assert_eq!(free_at(&json!({"crop": null, "ready_at": 1000.0}), 900.0), None, "empty plot");
+    }
+
+    /// A game that sends whoever strolls to one farm after the other: the owner, their level, and how many hours ago they
+    /// planted. The pal wants to be friends, and the owl has not answered. Also returns everything that is asked of the game.
+    fn town(slot: usize, farms: &'static [(&'static str, i64, f64)], friendly: bool) -> (Bot, Receiver<String>) {
+        let (told, asked) = channel();
+        let open = [vec![json!({"pid": "pal", "name": "阿朋", "level": 4})], vec![json!({"pid": "owl", "name": "阿鸮", "level": 9})]];
+        let (strolls, open) = (Mutex::new(0), Mutex::new(open));
+        let server = game(move |route, body| {
+            let deed = if route == "/friend" { format!("{} {}", menu::text(&body["op"]), menu::text(&body["pid"])) } else { route.to_owned() };
+            told.send(deed.clone()).unwrap();
+            let mut open = open.lock().unwrap();
+            open.iter_mut().for_each(|people| people.retain(|person| person["pid"] != body["pid"]));
+            let state = json!({"ok": true, "now": now(), "gold": 0, "neighbors": [], "catalog": {}, "me": {"pid": "me", "level": 5, "plots": []},
+                "friends": {"count": 2, "max": 50, "in": open[0], "out": open[1]}});
+            if let Some(owner) = route.strip_prefix("/visit/") {
+                let (pid, level, hours) = farms.iter().find(|farm| farm.0 == owner).unwrap();
+                let plot = json!({"crop": "wheat", "planted_at": now() - hours * 3600.0, "steal": false, "why": "只是来逛逛"});
+                return json!({"ok": true, "now": now(), "neighbor": {"pid": pid, "name": pid, "farm_name": "", "level": level, "plots": [plot]}});
+            }
+            match route {
+                "/wander" => {
+                    let mut strolls = strolls.lock().unwrap();
+                    *strolls += 1;
+                    json!({"ok": true, "pid": farms[(*strolls - 1) % farms.len()].0})
+                }
+                "/friend" => json!({"ok": friendly, "msg": if friendly { "好了" } else { "今天发得太多了" }, "state": state}),
+                _ => state,
+            }
+        });
+        for file in [config_file(slot), log_file(slot)] {
+            let _ = std::fs::remove_file(file);
+        }
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), friends: true, ..Default::default() };
+        let state = Arc::new(Mutex::new(Shared { slot, config, ..Default::default() }));
+        (Bot { server, ..Bot::new(state).unwrap() }, asked)
+    }
+
+    fn some_friends(count: i64) -> Value {
+        json!({"me": {"pid": "me"}, "neighbors": [{"pid": "near"}], "friends": {"count": count, "max": 50, "in": [], "out": []}})
+    }
+
+    #[test]
+    fn asks_strangers_who_still_play_and_nobody_twice() {
+        let (mut bot, asked) = town(80, &[("idle", 12, 90.0), ("near", 12, 0.1), ("fox", 12, 0.5), ("fox", 12, 0.5), ("hen", 3, 0.1)], true);
+        save_config(80, &bot.config()).unwrap();
+        for _ in 0..5 {
+            bot.next_stroll = Instant::now();
+            bot.stroll(&some_friends(2)).unwrap();
+        }
+        let asked: Vec<String> = asked.try_iter().collect();
+        assert_eq!(asked, ["/wander", "/visit/idle", "/wander", "/wander", "/visit/fox", "add fox", "/wander", "/wander", "/visit/hen"]);
+        assert_eq!(load_config(80).unwrap().asked.into_keys().collect::<Vec<_>>(), ["fox"], "still known after a restart");
+        assert!(lock(&bot.state).log[0].ends_with("|加好友 fox：好了"), "{:?}", lock(&bot.state).log);
+        for file in [config_file(80), log_file(80)] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    #[test]
+    fn looks_for_friends_now_and_then_and_rests_after_a_refusal() {
+        let (mut bot, asked) = town(81, &[("hen", 3, 0.1), ("fox", 12, 0.5)], false);
+        let mut stroll = |friends: i64| {
+            bot.stroll(&some_friends(friends)).unwrap();
+            let wait = bot.next_stroll.saturating_duration_since(Instant::now()).as_secs_f64() / 60.0;
+            (asked.try_iter().collect::<Vec<_>>(), wait.round(), std::mem::replace(&mut bot.next_stroll, Instant::now()))
+        };
+        let (deeds, wait, next) = stroll(2);
+        assert_eq!((deeds, wait), (vec!["/wander".to_owned(), "/visit/hen".to_owned()], 10.0));
+        assert_eq!(stroll(45).0, [""; 0], "there is no place for more");
+        let (deeds, wait, _) = stroll(2);
+        assert_eq!((deeds.last().map(String::as_str), wait), (Some("add fox"), 60.0));
+        bot.next_stroll = next;
+        bot.stroll(&some_friends(2)).unwrap();
+        assert_eq!(asked.try_iter().count(), 0, "not before its time");
+        assert!(bot.config().asked.is_empty(), "nobody heard of it, so there can be another try");
+        let _ = std::fs::remove_file(log_file(81));
+    }
+
+    #[test]
+    fn makes_friends_only_while_the_switch_is_on() {
+        let (mut bot, asked) = town(82, &[("fox", 12, 0.5)], true);
+        lock(&bot.state).config.friends = false;
+        bot.check().unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [""], "it only looks at its own farm");
+        lock(&bot.state).config.friends = true;
+        lock(&bot.state).config.asked.insert("owl".into(), 5);
+        bot.check().unwrap();
+        let deeds: Vec<String> = asked.try_iter().filter(|deed| !deed.is_empty()).collect();
+        assert_eq!(deeds, ["accept pal", "cancel owl", "/wander", "/visit/fox", "add fox"]);
+        assert!(bot.config().not_friends.is_empty(), "the owl is still welcome");
+        let asked = bot.config().asked;
+        assert!(asked["fox"] > now() as i64 - 60, "its own request can be taken back later");
+        assert_eq!(asked["pal"], 0, "never asked, even after the player ended it on the page");
+        let _ = std::fs::remove_file(log_file(82));
+    }
+
+    #[test]
+    fn remembers_to_whom_the_player_said_no() {
+        let (mut bot, _asked) = town(83, &[], true);
+        let mut unwanted_after = |op: &str| {
+            lock(&bot.state).requests.push_back(friends::request(op, &json!({"pid": "fox", "name": "fox"})));
+            bot.run_requests();
+            assert_eq!(bot.config().asked.insert("fox".into(), 5), Some(0), "the app neither asks nor takes back anything after {op}");
+            bot.config().not_friends.contains("fox")
+        };
+        assert!(unwanted_after("remove") && !unwanted_after("add"));
+        assert!(unwanted_after("cancel") && !unwanted_after("accept"));
+        assert!(unwanted_after("decline"));
+        let _ = std::fs::remove_file(log_file(83));
+    }
+
+    #[test]
+    fn a_farm_that_was_removed_is_not_saved_again() {
+        let (bot, _) = town(84, &[], true);
+        let ask = |pid: &str| bot.keep(|config| config.asked.extend([(pid.to_owned(), 1)]));
+        ask("fox");
+        assert!(!config_file(84).exists());
+        save_config(84, &bot.config()).unwrap();
+        ask("owl");
+        assert_eq!(load_config(84).unwrap().asked.len(), 2);
+        let _ = std::fs::remove_file(config_file(84));
+    }
+
+    #[test]
+    fn looks_again_at_neighbors_it_has_not_seen_for_long() {
+        // The clock starts with the computer, so shortly after that there is no such time.
+        let ago = |minutes: u64| Instant::now().checked_sub(Duration::from_secs(minutes * 60));
+        let (Some(lately), Some(long_ago)) = (ago(7), ago(9)) else { return };
+        let (mut bot, asked) = town(85, &[("fox", 12, 0.5), ("hen", 3, 0.1)], true);
+        let pids: Vec<String> = ["fox", "hen"].into_iter().map(str::to_owned).chain((2..40).map(|i| format!("a{i}"))).collect();
+        let seen = |i: usize| [lately, long_ago].get(i).copied().unwrap_or_else(Instant::now);
+        bot.scans = pids.iter().enumerate().map(|(i, pid)| (pid.clone(), Scan { at: seen(i), tried_at: None })).collect();
+        lock(&bot.state).neighbors = pids.into_iter().map(|pid| Neighbor { pid, ..Default::default() }).collect();
+        bot.watch_neighbors().unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/visit/hen"], "with 40 of them it is the turn of each one every 8 minutes");
+        let _ = std::fs::remove_file(log_file(85));
+    }
+
+    #[test]
+    fn many_neighbors_are_looked_at_less_often_but_in_time() {
+        let minutes = |neighbors| scan_interval(neighbors).as_secs() as f64 / 60.0;
+        assert_eq!([0, 21, 25].map(minutes), [5.0; 3]);
+        assert_eq!(minutes(40), 8.0);
+        assert_eq!([60, 90].map(minutes), [12.0; 2], "each crop is seen while it is still protected");
     }
 
     #[test]
