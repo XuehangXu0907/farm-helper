@@ -77,7 +77,10 @@ struct Pen<'a> {
     product: &'a str,
     next: f64,
     every: f64,
-    count: i64,
+    /// How many goods a harvest brings on average.
+    count: f64,
+    /// The fractions that add up to one more now and then.
+    rest: f64,
     /// Gold a minute that it earns now.
     rate: f64,
 }
@@ -144,7 +147,7 @@ impl<'a> Farm<'a> {
             let measured = pen["ready_at"].as_f64().zip(pen["fed_at"].as_f64()).map(|(ready, fed)| ready - fed);
             let every = measured.filter(|time| *time > 0.0).unwrap_or(listed);
             let next = if pen["ready_at"].is_null() { now + every } else { time(&pen["ready_at"]) };
-            Some(Pen { product: text(&animal["product"]), next, every, count: number(&animal["count"]).max(1), rate: worth.animal_now(pen) })
+            Some(Pen { product: text(&animal["product"]), next, every, count: worth.harvest_of(pen), rest: 0.0, rate: worth.animal_now(pen) })
         });
         let filler = worth.filler().map_or("", |crop| text(&crop["id"]));
         Farm { level: number(&me["level"]), catalog, worth, filler, now, pens: pens.collect(), supply, plots, machines }
@@ -181,7 +184,10 @@ impl<'a> Farm<'a> {
         if let Some(pen) = self.pens.iter_mut().filter(|p| p.product == item).min_by(|a, b| a.next.total_cmp(&b.next)) {
             let ready = pen.next;
             pen.next += pen.every + GAP;
-            return Some((ready, pen.count));
+            pen.rest += pen.count;
+            let whole = (pen.rest + 1e-6).floor();
+            pen.rest -= whole;
+            return Some((ready, whole as i64));
         }
         let catalog = self.catalog;
         if let Some(crop) = entry(&catalog["crops"], "id", item) {
@@ -505,6 +511,21 @@ mod tests {
         let pens = json!([{"animal": "duck", "fed_at": 1000.0 - 7200.0, "ready_at": 4600.0}]);
         assert_eq!(minutes(&time(json!({"pens": pens}), json!({"duck_egg": 1}))), 60.0);
         assert_eq!(minutes(&time(json!({"pens": pens}), json!({"duck_egg": 2}))), 241.0);
+    }
+
+    #[test]
+    fn counts_on_what_love_stars_and_nature_add_to_a_harvest() {
+        let mut catalog = catalog();
+        (catalog["love"], catalog["ranch"]) = (json!({"extra": 0.5}), json!({"star_yield": {"1": 1.0, "2": 1.25}}));
+        let last_of = |count: i64, love: i64, star: i64, nature: &str| {
+            let duck = json!({"animal": "duck", "fed_at": 1000.0 - 7200.0, "ready_at": 4600.0, "love": love, "star": star, "trait": nature});
+            minutes(&served(json!({"level": 5, "pens": [duck], "orders": [order(1, 0, 0, json!({"duck_egg": count}))]}), &catalog).remove(0).time)
+        };
+        // The first harvest is there in an hour, and each one after it takes three more.
+        let harvests = [60.0, 241.0, 422.0, 602.0];
+        assert_eq!(last_of(4, 0, 1, "clingy"), harvests[3], "one each time");
+        assert_eq!(last_of(4, 60, 1, "glutton"), harvests[2], "one and a half, because love adds 0.3 and its nature 0.2");
+        assert_eq!(last_of(5, 0, 2, "clingy"), harvests[3], "a quarter more with two stars");
     }
 
     #[test]

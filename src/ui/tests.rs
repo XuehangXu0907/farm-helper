@@ -594,6 +594,7 @@ fn explains_the_gold_per_minute_where_it_is_shown() {
         assert_eq!(window.texts().iter().any(|(t, _)| t.contains("，每个栏位每分钟 ")), shown, "an order with a price of {gold}");
         assert_eq!(explained(&mut window, &format!("平时每分钟：{INCOME}。")), shown);
         assert_eq!(window.texts().iter().any(|(t, _)| t.contains("今天轮不上的，要多赚 1.4 金币才留")), shown);
+        assert_eq!(window.texts().iter().any(|(t, _)| t.contains("每单的数只算还缺的货")), shown);
     }
 }
 

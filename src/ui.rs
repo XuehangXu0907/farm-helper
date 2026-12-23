@@ -422,7 +422,7 @@ fn facts(title: &str, shared: &Shared) -> Vec<Row> {
 fn explanation(title: &str, shared: &Shared) -> Option<String> {
     Some(match title {
         "订单" => format!(
-            "平时每分钟：{}。订单给的比平时多才做，赚得最多的排在上面，先做。每天能交的货有额度，占 1 点至少要多赚 1 金币才接；\
+            "平时每分钟：{}。每单的数只算还缺的货，已经有的按商店价扣掉。订单给的比平时多才做，赚得最多的排在上面，先做。每天能交的货有额度，占 1 点至少要多赚 1 金币才接；\
              今天轮不上的，要多赚 {:.1} 金币才留。占额度最多的最后交，可以超出一点。",
             shared.income, shared.wait_worth
         ),

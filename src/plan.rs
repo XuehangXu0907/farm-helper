@@ -587,10 +587,10 @@ fn ranked_recipes<'a>(me: &Value, catalog: &'a Value, config: &Config) -> Vec<(&
 fn parts_for_products<'a>(me: &'a Value, catalog: &'a Value, config: &'a Config) -> Vec<(&'a str, i64)> {
     let (worth, mut parts) = (Worth::new(me, catalog, config), Vec::new());
     for info in list(&catalog["animals"]) {
-        let animals = list(&me["pens"]).filter(|p| p["animal"] == info["id"]).count() as i64;
+        let harvest: f64 = list(&me["pens"]).filter(|p| p["animal"] == info["id"]).map(|p| worth.harvest_of(p)).sum();
         let product = text(&info["product"]);
-        let Some(recipe) = worth.product(product).1.filter(|_| animals > 0) else { continue };
-        let daily = animals * number(&info["count"]) * 24 / number(&info["hours"]).max(1);
+        let Some(recipe) = worth.product(product).1.filter(|_| harvest > 0.0) else { continue };
+        let daily = (harvest * 24.0 / info["hours"].as_f64().unwrap_or(24.0).max(1.0)) as i64;
         let batches = (number(&me["barn"][product]) + daily) / number(&recipe["needs"][product]).max(1);
         parts.extend(needs(&recipe["needs"]).filter(|(part, _)| *part != product).map(|(part, each)| (part.as_str(), each * batches)));
     }
@@ -1699,19 +1699,23 @@ mod tests {
         let mut catalog = ranch_catalog();
         catalog["crops"] = json!([{"id": "wheat", "seed": 1, "minutes": 10, "yield": 2, "level": 1},
                                   {"id": "potato", "seed": 3, "minutes": 45, "yield": 4, "level": 2}]);
-        let plant = |potatoes: i64, eggs: i64, pen: &str, goods: bool| -> Vec<String> {
+        let plant_for = |pen: Value, potatoes: i64, eggs: i64, goods: bool| -> Vec<String> {
             let on = config(|c| { c.crop = "wheat".into(); c.plant_for_orders = true; c.make_goods = goods; });
-            let mut game = game(0, json!({"plots": vec![json!({"crop": null}); 6], "pens": [beast(pen, "f")], "barn": {"potato": potatoes, "raptor_egg": eggs}}));
+            let mut game = game(0, json!({"plots": vec![json!({"crop": null}); 6], "pens": [pen], "barn": {"potato": potatoes, "raptor_egg": eggs}}));
             game["me"]["level"] = json!(10);
             let all = planting(&game, &catalog, &on).unwrap();
             all.iter().map(|b| format!("{} {}", b["plot"], text(&b["crop"]))).collect()
         };
+        let plant = |potatoes: i64, eggs: i64, pen: &str, goods: bool| plant_for(beast(pen, "f"), potatoes, eggs, goods);
         let wheat = "\"all\" wheat";
         assert_eq!(plant(0, 0, "raptor", true), ["0 potato", "1 potato", wheat], "four eggs a day make two omelets of three potatoes");
         assert_eq!(plant(0, 4, "raptor", true), ["0 potato", "1 potato", "2 potato", wheat], "the eggs in the barn wait for them too");
         assert_eq!(plant(6, 0, "raptor", true), [wheat]);
         assert_eq!(plant(0, 0, "goose", true), [wheat], "its down is sold as it is");
         assert_eq!(plant(0, 0, "raptor", false), [wheat]);
+        let mut starred = beast("raptor", "f");
+        starred["star"] = json!(3);
+        assert_eq!(plant_for(starred, 0, 0, true), ["0 potato", "1 potato", "2 potato", wheat], "with three stars it gives six eggs a day");
     }
 
     #[test]

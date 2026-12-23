@@ -193,11 +193,20 @@ impl<'a> Worth<'a> {
         with_id(&self.catalog["animals"], text(if animal["animal"].is_null() { &animal["kind"] } else { &animal["animal"] }))
     }
 
+    /// How many goods one harvest of an animal brings on average.
+    fn given(&self, animal: &Value, info: &Value, love: f64) -> f64 {
+        let star = self.catalog["ranch"]["star_yield"][animal["star"].as_i64().unwrap_or(1).to_string()].as_f64().unwrap_or(1.0);
+        part(&info["count"]) * star * nature(animal, info).0 + part(&self.catalog["love"]["extra"]) * love
+    }
+
+    /// The same with the love that it has now. Every harvest brings at least one.
+    pub fn harvest_of(&self, animal: &Value) -> f64 {
+        self.animal_info(animal).map_or(0.0, |info| self.given(animal, info, part(&animal["love"]) / 100.0)).max(1.0)
+    }
+
     /// What one harvest of an animal is worth.
     fn animal_goods(&self, animal: &Value, info: &Value, love: f64) -> f64 {
-        let star = self.catalog["ranch"]["star_yield"][animal["star"].as_i64().unwrap_or(1).to_string()].as_f64().unwrap_or(1.0);
-        let count = part(&info["count"]) * star * nature(animal, info).0 + part(&self.catalog["love"]["extra"]) * love;
-        count * self.product(text(&info["product"])).0
+        self.given(animal, info, love) * self.product(text(&info["product"])).0
     }
 
     /// Gold a minute of a pen, always fed and collected in time.
