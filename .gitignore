@@ -1,0 +1,12 @@
+target/
+
+# Whoever has a farm's link can play on it, and the logs name other players. None of it belongs in here.
+dist/
+config*.json
+window.json
+update.json
+*.log
+
+# Parts of an update
+*.new.exe
+*.old.exe

@@ -1,0 +1,25 @@
+[package]
+name = "farm-helper"
+version = "1.0.0"
+edition = "2021"
+description = "Looks after your farms in the web game 托子的小警察农场"
+license = "MIT"
+repository = "https://github.com/XuehangXu0907/farm-helper"
+publish = false
+
+[dependencies]
+eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow"] }
+native-tls = "0.2"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+ureq = { version = "2", default-features = false, features = ["native-tls", "json"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
+
+[profile.release]
+strip = true

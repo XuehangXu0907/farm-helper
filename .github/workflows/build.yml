@@ -1,0 +1,66 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The GNU toolchain brings its own linker, and `build.rs` adds the icon for it.
+  TOOLCHAIN: 1.88.0-x86_64-pc-windows-gnu
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install "$TOOLCHAIN" --profile minimal
+      - name: Test
+        run: cargo "+$TOOLCHAIN" test --release --locked
+      - name: Build
+        run: |
+          cargo "+$TOOLCHAIN" build --release --locked
+          cp target/release/farm-helper.exe FarmHelper.exe
+      - name: Check the version
+        # An installed app only takes a new version that names itself like its release.
+        run: |
+          version="$(./FarmHelper.exe --version | tr -d '\r')"
+          echo "This is version $version."
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says $version."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FarmHelper
+          path: FarmHelper.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FarmHelper
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The checkout only has the commit. The notes are in the tag itself.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag --list "$GITHUB_REF_NAME" --format '%(contents:body)' > notes.md
+          gh release create "$GITHUB_REF_NAME" FarmHelper.exe --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

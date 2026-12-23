@@ -1,0 +1,2023 @@
+//! Background worker: tends the farm, watches neighbours and steals ripe crops.
+
+use crate::bugs;
+use crate::costs::{self, Cost};
+use crate::income::{self, Count, Income};
+use crate::dive::{self, Find, Finds};
+use crate::eta;
+use crate::land;
+use crate::menu::{self, Place, Request, Section};
+use crate::mine;
+use crate::plan;
+use crate::thefts::Theft;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write;
+use std::ops::RangeInclusive;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const MAX_FARMS: usize = 6; // Each one asks the game for news twice a minute
+const GAME: &str = "https://tuoz1bot.com";
+const FARM_PREFIX: &str = "https://tuoz1bot.com/farm/";
+const CHECK_SECONDS: u64 = 30; // Average time between checks
+/// Per-neighbour lookup of ripening times. Shorter than the protection, so every ripe crop is seen in time.
+const SCAN_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// After ripening, only the owner can take a crop for this many seconds. The game does not say when that ends.
+const GUARD: f64 = 900.0;
+const JUST_RIPE: &str = "刚熟"; // The game's reason while a ripe crop is protected
+const LOOK_AGAIN: f64 = 3.0; // Between two looks at a crop that is protected for longer than expected
+const WATCH_TIME: f64 = 60.0; // Then such a crop is left to the normal checks
+/// Stealing starts this many seconds after the protection ends. The first theft follows about a second later,
+/// so it lands about 1 to 5 seconds after that.
+const STEAL_DELAY: std::ops::Range<f64> = 1.0..3.5;
+const BUSY_BEFORE_STEAL: f64 = 20.0; // Do not start fishing this many seconds before the next theft
+const STEAL_RETRY: Duration = Duration::from_secs(60); // Wait before revisiting the same farm
+/// How long the pause between two thefts can be, in seconds.
+pub const STEAL_PAUSE: RangeInclusive<f64> = 1.0..=120.0;
+const SLOW_DOWN: Duration = Duration::from_secs(5 * 60); // Pause when the server asks for one
+pub const MAX_UPGRADE_COST: i64 = 5000; // Never buy a single upgrade or plot above this price
+pub const UPGRADE_RESERVE: i64 = 20_000; // Upgrades, plots and animals never take gold below this
+const RIPE_MARGIN: f64 = 2.0; // Harvesting in the exact ripening second can miss plots
+const GOLD_BAIT: &str = "gold_bait"; // Makes rare fish more likely
+const MAX_FERTILIZER_PRICE: i64 = 10; // Stop buying if a bag costs more than this
+const CONTEST_MARGIN: f64 = 180.0; // Stop fishing this many seconds before a contest
+const CONTEST_ROUND: Duration = Duration::from_secs(90); // Contest fishing between two looks at the farm
+const LAST_CAST: f64 = 8.0; // No contest cast starts this many seconds before the end
+const ARENA_SHORE: (i64, i64) = (345, 430); // Where the player stands in the contest arena
+const ARENA_POND: (i64, i64) = (350, 385); // Water in front of it that counts as the pond. The lake further out charges for bait.
+const TRIP_TIME: f64 = 75.0; // A trip into the mine starts only when nothing else is due this soon, in seconds
+const MEAL_TIME: f64 = 8.0; // How much longer a trip takes for each bread, which gives energy for five more hits
+const LEAVE_TIME: f64 = 5.0; // The mine is left this many seconds before something else is due
+const BUGS_TIME: f64 = 45.0; // The same for catching bugs
+const DIVE_TIME: f64 = 100.0; // And for a dive
+const LONG_TRIP: Duration = Duration::from_secs(8); // The farm gets its turn after a trip that took longer
+const JOB_ROUNDS: usize = 4; // Collected goods complete orders, which bring rewards, and so on
+const ABANDONED: Duration = Duration::from_secs(600); // Nobody is digging when the mine did not change for this long
+const KEPT_ENTRIES: usize = 200; // How much of the log the window can show
+/// Ends the log of a farm that was removed. The next farm may use the same file.
+const REMOVED: &str = "已移除这个农场";
+/// The choice of a crop that leaves it to the app: whatever earns most in a minute.
+pub const AUTO_CROP: &str = "auto";
+const REFUSED_WAIT: Duration = Duration::from_secs(10 * 60); // Before repeating a refused automatic request
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Private link: anyone who has it can play this farm.
+    pub farm_url: String,
+    pub harvest: bool,
+    pub plant: bool,
+    pub water: bool,
+    /// Only where the time that it saves is worth its price.
+    pub fertilize: bool,
+    pub buy_fertilizer: bool,
+    pub steal: bool,
+    /// The shortest and the longest pause between two thefts, in seconds.
+    pub steal_pause: [f64; 2],
+    pub skip_dogs: bool,
+    /// Neighbor ids whose crops are never taken.
+    pub never_steal: BTreeSet<String>,
+    pub fish: bool,
+    pub land_big_fish: bool,
+    pub contest: bool,
+    pub upgrade: bool,
+    pub buy_plots: bool,
+    pub claim_rewards: bool,
+    /// Gives one of each new find to the museum. The game never gives them back.
+    pub donate: bool,
+    /// Lets the most useful pet follow for each kind of work, and trains the pets.
+    pub pets: bool,
+    /// Fills one crate first when a daily task asks for it.
+    pub tasks: bool,
+    /// Unlocks heroes for their bonus. That cannot be undone.
+    pub heroes: bool,
+    pub deliver_orders: bool,
+    /// Swaps orders that this farm cannot fill, and those that add too little.
+    pub skip_orders: bool,
+    pub plant_for_orders: bool,
+    /// Buys what orders miss from other players, or asks them for it.
+    pub market: bool,
+    /// Sells what other players ask for when they pay no less than it is worth to the farm.
+    pub sell_wanted: bool,
+    /// Offers goods of no other use to other players before the shop gets them.
+    pub stall: bool,
+    pub sell_spare: bool,
+    pub tend_animals: bool,
+    /// Fond animals more often give one product more.
+    pub treats: bool,
+    /// Pays off slowly, so it is off until the player wants it.
+    pub gym: bool,
+    pub buy_animals: bool,
+    /// Sells animals to make room for ones that earn much more.
+    pub swap_animals: bool,
+    pub collect_crafts: bool,
+    /// Also collects what is finished, because that frees the machines.
+    pub make_goods: bool,
+    pub gather: bool,
+    /// Waters neighbors' plots while looking at their farms.
+    pub help: bool,
+    pub mine: bool,
+    /// Eats spare bread before a trip into the mine.
+    pub mine_food: bool,
+    pub breed: bool,
+    pub bugs: bool,
+    pub dive: bool,
+    /// The player has read that better animals are possible now.
+    pub raptor_notice_read: bool,
+    /// Grows wherever nothing else is needed, see `AUTO_CROP`.
+    pub crop: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            farm_url: String::new(),
+            harvest: true,
+            plant: true,
+            water: true,
+            fertilize: true,
+            buy_fertilizer: false,
+            steal: true,
+            steal_pause: [4.0, 8.0],
+            skip_dogs: false,
+            never_steal: BTreeSet::new(),
+            fish: false,
+            land_big_fish: false,
+            contest: false,
+            upgrade: false,
+            buy_plots: false,
+            claim_rewards: false,
+            donate: false,
+            pets: false,
+            tasks: false,
+            heroes: false,
+            deliver_orders: false,
+            skip_orders: false,
+            plant_for_orders: false,
+            market: false,
+            sell_wanted: false,
+            stall: false,
+            sell_spare: false,
+            tend_animals: false,
+            treats: false,
+            gym: false,
+            buy_animals: false,
+            swap_animals: false,
+            collect_crafts: false,
+            make_goods: false,
+            gather: false,
+            help: false,
+            mine: false,
+            mine_food: true,
+            breed: false,
+            bugs: false,
+            dive: false,
+            raptor_notice_read: false,
+            crop: AUTO_CROP.into(),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Crop {
+    pub id: String,
+    pub name: String,
+    pub level: i64,
+    /// Gold a minute of a plot with it.
+    pub rate: f64,
+}
+
+#[derive(Clone, Default)]
+pub struct Plot {
+    pub crop: Option<String>,
+    pub planted_at: f64,
+    pub ready_at: f64,
+}
+
+#[derive(Clone, Default)]
+pub struct Neighbor {
+    pub pid: String,
+    pub label: String,
+    pub level: i64,
+    pub dog: bool,
+    pub stealable: i64,
+}
+
+#[derive(Default)]
+pub struct Shared {
+    /// Which of the player's farms this is, counted from 0. Decides the names of its files.
+    pub slot: usize,
+    pub config: Config,
+    /// The name of the farm in the game.
+    pub name: String,
+    pub status: String,
+    pub gold: i64,
+    pub level: i64,
+    pub fertilizer: i64,
+    pub fertilizer_price: i64,
+    pub fertilizer_pack: i64,
+    pub plots: Vec<Plot>,
+    /// Price and farm level needed for the next plot.
+    pub next_plot: Option<(i64, i64)>,
+    pub crops: Vec<Crop>,
+    pub neighbors: Vec<Neighbor>,
+    /// When the next crop of each neighbor can be taken.
+    pub next_free: HashMap<String, Option<f64>>,
+    /// The pet that follows the player, and all pets they have.
+    pub pet: String,
+    pub pets: Vec<String>,
+    pub casts_left: i64,
+    /// How many plots of neighbors can still be watered today.
+    pub help_left: i64,
+    /// A hooked big fish that has to be landed on the farm page.
+    pub big_fish: bool,
+    /// The app is playing that fight right now.
+    pub landing: bool,
+    pub fish_caught: i64,
+    /// The player's standing while a contest runs.
+    pub contest: String,
+    pub upgrades: String,
+    /// What a plot, a machine and a pen usually earn in a minute.
+    pub income: String,
+    /// What is left of the daily limit for orders.
+    pub limit: String,
+    /// The gold for each point of it that an order has to add to be kept for the next day.
+    pub wait_worth: f64,
+    pub stolen: i64,
+    pub bitten: i64,
+    /// Every successful theft in the farm's log, oldest first.
+    pub thefts: Vec<Theft>,
+    /// Everything that the farm paid for according to its log, oldest first.
+    pub costs: Vec<Cost>,
+    /// Everything that came in according to its log, oldest first.
+    pub incomes: Vec<Income>,
+    /// What the game counted itself when the app looked last.
+    pub count: Count,
+    /// What lies on the farm's stall for other players.
+    pub stall: Value,
+    pub log: VecDeque<String>,
+    pub pens: Vec<Place>,
+    pub machines: Vec<Place>,
+    /// Everything the player can do now, for each part of the farm.
+    pub menu: Vec<Section>,
+    /// Buttons that were pressed and not handled yet.
+    pub requests: VecDeque<Request>,
+    /// The game's fixed lists, because not every reply repeats them.
+    pub catalog: Value,
+    /// A new version wants to take over, so nothing new starts.
+    pub leaving: bool,
+    /// The worker has noticed that, and nothing of its own is under way.
+    pub resting: bool,
+}
+
+pub type State = Arc<Mutex<Shared>>;
+
+pub fn lock(state: &State) -> MutexGuard<'_, Shared> {
+    state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A file in the folder of the app.
+pub fn beside_exe(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    exe.with_file_name(name)
+}
+
+/// The name of a farm's own file. The first farm keeps the plain name.
+fn file_name(base: &str, slot: usize, ending: &str) -> String {
+    if slot == 0 { format!("{base}{ending}") } else { format!("{base}-{}{ending}", slot + 1) }
+}
+
+fn config_file(slot: usize) -> PathBuf {
+    beside_exe(&file_name("config", slot, ".json"))
+}
+
+fn log_file(slot: usize) -> PathBuf {
+    beside_exe(&file_name("farm-helper", slot, ".log"))
+}
+
+/// The farms that were saved, or an empty first one.
+pub fn saved_farms() -> Vec<usize> {
+    let mut slots: Vec<usize> = (0..MAX_FARMS).filter(|&slot| config_file(slot).exists()).collect();
+    if slots.is_empty() {
+        slots.push(0);
+    }
+    slots
+}
+
+/// A place for one more farm. Skips old logs, so two farms never share one.
+pub fn free_slot(used: &[usize]) -> Option<usize> {
+    let free = |slot: &usize| !used.contains(slot) && !config_file(*slot).exists();
+    let clean = (0..MAX_FARMS).filter(free).find(|&slot| !log_file(slot).exists());
+    clean.or_else(|| (0..MAX_FARMS).find(free))
+}
+
+pub fn load_config(slot: usize) -> Result<Config, String> {
+    let file = file_name("config", slot, ".json");
+    match std::fs::read_to_string(config_file(slot)) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{file}: {e}")),
+        Err(_) => Ok(Config::default()),
+    }
+}
+
+pub fn save_config(slot: usize, config: &Config) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
+    std::fs::write(config_file(slot), text).map_err(|e| format!("{}: {e}", file_name("config", slot, ".json")))
+}
+
+/// Forgets the settings and the link of a farm. Its log stays.
+pub fn forget_farm(slot: usize) -> Result<(), String> {
+    match std::fs::remove_file(config_file(slot)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+        _ => {
+            write_log(slot, now() as i64, REMOVED);
+            Ok(())
+        }
+    }
+}
+
+fn write_log(slot: usize, at: i64, text: &str) {
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log_file(slot)) {
+        let _ = writeln!(file, "{at} {text}");
+    }
+}
+
+/// What the log file of a farm still knows: the latest entries for the window, every theft, every purchase, and all income.
+fn remember(file: &Path) -> (VecDeque<String>, Vec<Theft>, Vec<Cost>, Vec<Income>) {
+    let bytes = std::fs::read(file).unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    let entries: Vec<(i64, &str)> =
+        text.lines().filter_map(|line| line.split_once(' ')).filter_map(|(at, text)| Some((at.parse().ok()?, text))).collect();
+    // A farm that was removed leaves its file to the next one.
+    let start = entries.iter().rposition(|(_, text)| *text == REMOVED).map_or(0, |i| i + 1);
+    let own = &entries[start..];
+    let latest = own.iter().rev().take(KEPT_ENTRIES).map(|(at, text)| format!("{at}|{text}")).collect();
+    let (mut paid, mut came) = (Vec::new(), Vec::new());
+    for (at, text) in own {
+        costs::add(&mut paid, *at, text);
+        income::add(&mut came, *at, text);
+    }
+    (latest, own.iter().filter_map(|(at, text)| Theft::read(*at, text)).collect(), paid, came)
+}
+
+/// Starts to look after one farm. It stops when the returned sender is dropped.
+pub fn start(slot: usize, config: Result<Config, String>, hello: String) -> (State, Sender<()>) {
+    let (config, status) = match config {
+        Ok(config) => (config, "启动中…".to_owned()),
+        Err(error) => (Config::default(), format!("出错：{error}")),
+    };
+    let (log, thefts, costs, incomes) = remember(&log_file(slot));
+    let state: State = Arc::new(Mutex::new(Shared { slot, config, status, log, thefts, costs, incomes, ..Default::default() }));
+    let (wake, wake_rx) = channel();
+    let worker = state.clone();
+    std::thread::spawn(move || match Bot::new(worker.clone()) {
+        Ok(bot) => bot.run(&hello, wake_rx),
+        Err(error) => lock(&worker).status = format!("出错：{error}"),
+    });
+    (state, wake)
+}
+
+pub fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// A number from `least` to `most` that varies each time.
+fn between(least: f64, most: f64) -> f64 {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    least + (most - least) * f64::from(nanos / 100 % 1000) / 999.0
+}
+
+/// A small varying pause, so requests are spread out.
+fn pause(min_ms: u64, max_ms: u64) {
+    std::thread::sleep(Duration::from_secs_f64(between(min_ms as f64, max_ms as f64) / 1000.0));
+}
+
+/// The shortest and the longest pause between two thefts. The settings can be changed by hand, so any two numbers have to do.
+fn pause_range(setting: [f64; 2]) -> (f64, f64) {
+    let [one, other] = setting.map(|seconds| seconds.clamp(*STEAL_PAUSE.start(), *STEAL_PAUSE.end()));
+    (one.min(other), one.max(other))
+}
+
+/// Seconds from one theft to the next.
+fn steal_pause(setting: [f64; 2]) -> f64 {
+    let (least, most) = pause_range(setting);
+    between(least, most)
+}
+
+fn is_true(value: &Value) -> bool {
+    value.as_bool().unwrap_or(false)
+}
+
+fn message(reply: &Value) -> &str {
+    reply["msg"].as_str().filter(|m| !m.is_empty()).unwrap_or("没有说明")
+}
+
+/// The plots of a neighbor that a visitor can still water.
+fn thirsty_plots(farm: &Value, outdoors: usize) -> Vec<usize> {
+    let thirsty = |p: &Value| {
+        p["crop"].is_string() && p["help_w"].is_null() && !is_true(&p["ripe"]) && !is_true(&p["fert_full"])
+    };
+    menu::list(&farm["plots"]).take(outdoors).enumerate().filter(|(_, p)| thirsty(p)).map(|(i, _)| i).collect()
+}
+
+/// How many contest casts are left that cost nothing and whose fish can be sold. Later ones only score.
+fn contest_casts(contest: &Value) -> i64 {
+    let free = contest["free_left"].as_i64().unwrap_or(0);
+    free.min(contest["sell_left"].as_i64().unwrap_or(free))
+}
+
+fn wait_for_bite(cast: &Value) -> Result<(), String> {
+    let bite = cast["bite_ms"].as_u64().ok_or("钓鱼：没收到咬钩时间")?.min(60_000);
+    let window = cast["window_ms"].as_u64().unwrap_or(0);
+    std::thread::sleep(Duration::from_millis(bite + (window / 3).min(600)));
+    Ok(())
+}
+
+/// The last theft from each neighbor and how long the other farms of this app keep away then, so that no neighbor sees two of
+/// them at once.
+type Turns = BTreeMap<String, (f64, f64)>;
+static TURNS: Mutex<Turns> = Mutex::new(Turns::new());
+
+fn turns() -> MutexGuard<'static, Turns> {
+    TURNS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Two farms come in turn when each keeps away for half of the shortest pause. So both keep the pace that the player wants.
+fn distance(setting: [f64; 2]) -> f64 {
+    pause_range(setting).0 / 2.0
+}
+
+/// When a farm may steal from a neighbor where another farm of this app was. A farm with a long pause does not hold up a quick one.
+fn next_turn(turns: &Turns, pid: &str, setting: [f64; 2]) -> f64 {
+    turns.get(pid).map_or(0.0, |(last, away)| last + away.min(distance(setting)))
+}
+
+/// Whether this farm may steal from a neighbor now. Then the other farms have to wait.
+fn my_turn(pid: &str, setting: [f64; 2]) -> bool {
+    let mut turns = turns();
+    let free = next_turn(&turns, pid, setting) <= now();
+    if free {
+        turns.insert(pid.to_owned(), (now(), distance(setting)));
+    }
+    free
+}
+
+/// Seconds to wait before stealing a crop that anyone can take from `free` on.
+fn steal_delay(slot: usize, pid: &str, free: f64) -> f64 {
+    let mut hasher = DefaultHasher::new();
+    // With the slot, it is not always the same farm of the player that comes first.
+    (slot, pid, free.to_bits()).hash(&mut hasher);
+    let share = (hasher.finish() % 1000) as f64 / 1000.0;
+    STEAL_DELAY.start + share * (STEAL_DELAY.end - STEAL_DELAY.start)
+}
+
+/// When to come for this crop. Nothing if it can be taken right now, or not at all.
+fn free_at(plot: &Value, time: f64) -> Option<f64> {
+    plot["crop"].as_str()?;
+    let free = plot["ready_at"].as_f64()? + GUARD;
+    let just_freed = (free..free + STEAL_DELAY.start).contains(&time);
+    if is_true(&plot["steal"]) {
+        return just_freed.then_some(free);
+    }
+    if time < free || just_freed {
+        return Some(free);
+    }
+    let guarded = plot["why"].as_str().is_some_and(|why| why.contains(JUST_RIPE));
+    (guarded && time < free + WATCH_TIME).then_some(time + LOOK_AGAIN)
+}
+
+struct Scan {
+    at: Instant,
+    tried_at: Option<Instant>,
+}
+
+/// The neighbor where the app steals now. The farm has its turn between two thefts, so this is kept until the last one.
+#[derive(Default)]
+struct Round {
+    pid: String,
+    /// The plots that had their turn. One where a dog bit gets another one in the next round.
+    done: HashSet<String>,
+    refused: usize,
+}
+
+pub struct Bot {
+    state: State,
+    agent: ureq::Agent,
+    /// Where the game runs. Tests use their own.
+    server: String,
+    scans: HashMap<String, Scan>,
+    attempted: HashSet<String>,
+    paused_until: Option<Instant>,
+    /// The cast that turned into a fight.
+    fight_cast: Option<Value>,
+    /// The app tried to land this cast and could not, so it is left for the player.
+    left_to_player: Option<Value>,
+    /// How far the game's clock is ahead of this computer's, in seconds.
+    clock_ahead: f64,
+    /// The contest still runs, so the next check follows at once.
+    check_again: bool,
+    /// How many actions the game has accepted. Goods and orders only change with one.
+    actions: u64,
+    /// Only the contest matters now: no farm work and no stealing.
+    contest_fishing: bool,
+    /// The mine as last seen with someone in it, and since when it looks like that.
+    dug: Option<(Value, Instant)>,
+    contest_start: Option<f64>,
+    /// Automatic requests the game refused, and when to try them again.
+    refused: HashMap<String, Instant>,
+    /// No theft comes before this, in the game's time.
+    next_steal: f64,
+    round: Round,
+}
+
+impl Bot {
+    pub fn new(state: State) -> Result<Self, String> {
+        let tls = native_tls::TlsConnector::new().map_err(|e| e.to_string())?;
+        let agent = ureq::AgentBuilder::new()
+            .tls_connector(Arc::new(tls))
+            .timeout(Duration::from_secs(20))
+            .build();
+        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, contest_fishing: false, dug: None, contest_start: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default() })
+    }
+
+    /// `hello` is the first entry in the log.
+    pub fn run(mut self, hello: &str, wake: Receiver<()>) {
+        self.log(hello);
+        let mut next_check = Instant::now();
+        loop {
+            // Whatever the farm does ends before the next turn, so this is where a new version can take over.
+            while self.makes_way() {
+                if wake.recv().is_err() {
+                    return;
+                }
+                next_check = Instant::now();
+            }
+            let due = Instant::now() >= next_check;
+            if due && !self.paused() && !self.config().farm_url.is_empty() {
+                lock(&self.state).status = "检查中…".into();
+                self.run_requests();
+                let result = self.check();
+                self.run_requests();
+                if let Err(error) = &result {
+                    self.log(&format!("出错：{error}"));
+                }
+                lock(&self.state).status = match result {
+                    Ok(()) => "运行中".into(),
+                    Err(error) => format!("出错：{error}"),
+                };
+            }
+            if due {
+                let jitter = (now() * 1000.0) as u64 % 12;
+                let mut wait = Duration::from_secs(CHECK_SECONDS - 6 + jitter);
+                if std::mem::take(&mut self.check_again) {
+                    wait = Duration::ZERO;
+                } else if let Some(start) = self.contest_start.filter(|_| self.config().contest) {
+                    let until = start + 1.0 - self.game_time();
+                    if until > 0.0 {
+                        wait = wait.min(Duration::from_secs_f64(until));
+                    }
+                }
+                next_check = Instant::now() + wait;
+            }
+            let mut wait = next_check.saturating_duration_since(Instant::now());
+            if let Some((_, at)) = self.next_theft() {
+                wait = wait.min(Duration::from_secs_f64((at - self.game_time()).max(0.0)));
+            }
+            match wake.recv_timeout(wait) {
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Ok(()) => {
+                    while wake.try_recv().is_ok() {}
+                    next_check = Instant::now();
+                }
+            }
+            self.steal_on_time();
+        }
+    }
+
+    /// Whether a new version wants to take over. Then the window learns that nothing is under way here.
+    fn makes_way(&self) -> bool {
+        let mut state = lock(&self.state);
+        state.resting = state.leaving;
+        state.leaving
+    }
+
+    /// The game asked for a break.
+    fn paused(&self) -> bool {
+        self.paused_until.is_some_and(|until| Instant::now() < until)
+    }
+
+    fn game_time(&self) -> f64 {
+        now() + self.clock_ahead
+    }
+
+    /// The neighbor to steal from next, and when. The delay is random, but stays the same for one crop.
+    fn next_theft(&self) -> Option<(Neighbor, f64)> {
+        if self.paused() || self.contest_fishing {
+            return None;
+        }
+        let (slot, setting, neighbors, next_free) = {
+            let shared = lock(&self.state);
+            (shared.slot, shared.config.steal_pause, shared.neighbors.clone(), shared.next_free.clone())
+        };
+        let planned = neighbors.into_iter().filter(|n| self.may_steal(n)).filter_map(|n| {
+            let free = next_free.get(&n.pid).copied().flatten()?;
+            let turn = next_turn(&turns(), &n.pid, setting) + self.clock_ahead;
+            let at = (free + steal_delay(slot, &n.pid, free)).max(self.next_steal).max(turn);
+            Some((n, at))
+        });
+        let elsewhere = |n: &Neighbor| n.pid != self.round.pid; // It finishes at one neighbor first
+        planned.min_by(|a, b| a.1.total_cmp(&b.1).then(elsewhere(&a.0).cmp(&elsewhere(&b.0))))
+    }
+
+    /// Plans another visit for when the next theft may come.
+    fn come_back(&self, pid: &str) {
+        lock(&self.state).next_free.insert(pid.to_owned(), Some(self.game_time() - STEAL_DELAY.end));
+    }
+
+    /// Goes to every neighbor whose time has come. Called often, so other work does not make it late.
+    fn steal_on_time(&mut self) {
+        while let Some((neighbor, _)) = self.next_theft().filter(|(_, at)| *at <= self.game_time()) {
+            let result = self.visit(&neighbor.pid).and_then(|farm| self.steal_from(&neighbor, &farm));
+            if let Err(error) = result {
+                self.log(&format!("偷菜：{error}"));
+                // The next normal check looks at this farm again.
+                lock(&self.state).next_free.remove(&neighbor.pid);
+            }
+        }
+    }
+
+    fn config(&self) -> Config {
+        lock(&self.state).config.clone()
+    }
+
+    fn log(&self, text: &str) {
+        let at = now() as i64;
+        let mut shared = lock(&self.state);
+        // The offset is fixed by the UI; the file keeps plain Unix seconds.
+        shared.log.push_front(format!("{at}|{text}"));
+        shared.log.truncate(KEPT_ENTRIES);
+        shared.thefts.extend(Theft::read(at, text));
+        costs::add(&mut shared.costs, at, text);
+        income::add(&mut shared.incomes, at, text);
+        let slot = shared.slot;
+        drop(shared);
+        write_log(slot, at, text);
+    }
+
+    /// Logs what the game answered to an action, with the gold that the answer does not tell about.
+    fn log_answer(&self, name: &str, reply: &Value) {
+        let mut text = format!("{name}：{}", message(reply));
+        let before = lock(&self.state).count;
+        if let Some(after) = Count::read(&reply["state"]["me"]).filter(|_| before != Count::default()) {
+            text = costs::with_price(text, after.spent - before.spent);
+            text = income::with_gain(text, after.gain(before));
+            if name.starts_with("卖给 ") {
+                lock(&self.state).count.players = after.players; // So it is not taken for a sale at the stall
+            }
+        }
+        self.log(&text);
+    }
+
+    /// Logs something longer that was done in the game, with the gold that it does not show. `end` comes after what was found.
+    fn log_trip(&self, before: Count, text: String, end: &str) {
+        let now = lock(&self.state).count;
+        let (found, more) = income::untold(before, now, income::told(&text));
+        // Only the chests in the sea hold gold that is not among the finds.
+        let chest = if found > 0 && text.starts_with("潜水") { format!("，宝箱里有 {} 金币", menu::grouped(found)) } else { String::new() };
+        self.log(&format!("{text}{chest}{end}{more}"));
+    }
+
+    /// The private part of the farm link.
+    fn token(&self) -> Result<String, String> {
+        self.config()
+            .farm_url
+            .trim()
+            .strip_prefix(FARM_PREFIX)
+            .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .map(str::to_owned)
+            .ok_or_else(|| "农场链接不对".into())
+    }
+
+    fn api(&mut self, route: &str, body: Option<Value>) -> Result<Value, String> {
+        let token = self.token()?;
+        let url = format!("{}/api/farm/{token}{route}", self.server);
+        let sent = now();
+        let result = match body {
+            Some(body) => self.agent.post(&url).send_json(body),
+            None => self.agent.get(&url).call(),
+        };
+        let response = match result {
+            Ok(response) => response,
+            Err(ureq::Error::Status(429, _)) => {
+                self.paused_until = Some(Instant::now() + SLOW_DOWN);
+                return Err("游戏提示太频繁，先停 5 分钟".into());
+            }
+            Err(ureq::Error::Status(_, response)) => response,
+            // Do not print the error itself: it contains the private link.
+            Err(ureq::Error::Transport(error)) => return Err(format!("网络问题（{}）", error.kind())),
+        };
+        let status = response.status();
+        let received = now();
+        let reply: Value = response.into_json().map_err(|_| format!("游戏回复异常（HTTP {status}）"))?;
+        if let Some(time) = reply["now"].as_f64() {
+            self.clock_ahead = time - (sent + received) / 2.0;
+        }
+        Ok(reply)
+    }
+
+    /// Lets the pet follow that helps with this action, if the player has it.
+    fn bring_pet(&mut self, action: &str) -> Result<(), String> {
+        let Some(pet) = plan::best_pet(action).filter(|_| self.config().pets) else { return Ok(()) };
+        let useful = {
+            let shared = lock(&self.state);
+            shared.pet != pet && shared.pets.iter().any(|p| p == pet)
+        };
+        let key = format!("use_pet {pet}");
+        if !useful || self.is_refused(&key) {
+            return Ok(());
+        }
+        let reply = self.api("/act", Some(json!({"action": "use_pet", "pet": pet})))?;
+        self.apply(&reply["state"]);
+        if !is_true(&reply["ok"]) {
+            self.log(&format!("换宠物：{}", message(&reply)));
+            self.refused.insert(key, Instant::now() + REFUSED_WAIT);
+        }
+        pause(500, 1000);
+        Ok(())
+    }
+
+    fn is_refused(&self, key: &str) -> bool {
+        self.refused.get(key).is_some_and(|until| Instant::now() < *until)
+    }
+
+    fn act(&mut self, name: &str, body: Value) -> Result<Value, String> {
+        self.bring_pet(menu::text(&body["action"]))?;
+        let reply = self.api("/act", Some(body))?;
+        if !is_true(&reply["ok"]) {
+            return Err(format!("{name}：{}", message(&reply)));
+        }
+        self.log_answer(name, &reply);
+        self.apply(&reply["state"]);
+        self.actions += 1;
+        pause(1500, 3000);
+        self.steal_on_time();
+        Ok(reply)
+    }
+
+    /// Copies a game state into what the window shows.
+    pub fn apply(&self, game: &Value) {
+        let Some(plots) = game["me"]["plots"].as_array() else { return };
+        let mut shared = lock(&self.state);
+        if let Some(name) = game["me"]["name"].as_str() {
+            shared.name = name.to_owned();
+        }
+        shared.gold = game["gold"].as_i64().unwrap_or(shared.gold);
+        shared.level = game["me"]["level"].as_i64().unwrap_or(shared.level);
+        shared.fertilizer = game["me"]["items"]["fertilizer"].as_i64().unwrap_or(0);
+        shared.pet = menu::text(&game["me"]["pet"]).to_owned();
+        let owned = menu::list(&game["me"]["pets"]).filter(|p| menu::number(&p["level"]) > 0);
+        shared.pets = owned.map(|p| menu::text(&p["id"]).to_owned()).collect();
+        let next = &game["me"]["next_plot"];
+        shared.next_plot = next["price"].as_i64().zip(next["level"].as_i64());
+        shared.casts_left = game["me"]["casts_left"].as_i64().unwrap_or(0);
+        shared.help_left = game["me"]["help_left"].as_i64().unwrap_or(0);
+        shared.big_fish &= !game["me"]["pending_cast"].is_null();
+        shared.plots = plots
+            .iter()
+            .map(|p| Plot {
+                crop: p["crop"].as_str().map(str::to_owned),
+                planted_at: p["planted_at"].as_f64().unwrap_or(0.0),
+                ready_at: p["ready_at"].as_f64().unwrap_or(0.0),
+            })
+            .collect();
+        if let (Some(perks), Some(names)) = (game["me"]["perks"].as_array(), game["catalog"]["perks"].as_array()) {
+            let label = |p: &Value| {
+                let name = names.iter().find(|n| n["id"] == p["id"]).and_then(|n| n["name"].as_str());
+                format!("{} {}", name.unwrap_or("?"), p["level"].as_i64().unwrap_or(0))
+            };
+            shared.upgrades = perks.iter().map(label).collect::<Vec<_>>().join("   ");
+        }
+        if game["catalog"]["items"].is_object() || game["catalog"]["items"].is_array() {
+            shared.catalog = game["catalog"].clone();
+        }
+        let before = shared.count;
+        shared.count = Count::read(&game["me"]).unwrap_or(before);
+        let from_players = if before.earned > 0 { shared.count.players - before.players } else { 0 };
+        let offered = std::mem::replace(&mut shared.stall, game["me"]["stall"].clone());
+        let Shared { costs, catalog, .. } = &mut *shared;
+        costs::settle(costs, |item| {
+            let wants = menu::list(&game["me"]["wants"]).filter(|w| menu::text(&menu::item_info(catalog, menu::text(&w["item"]))["name"]) == item);
+            wants.map(|w| menu::number(&w["n"]) * menu::number(&w["price"])).reduce(|a, b| a + b)
+        });
+        shared.pens = menu::pens(game, &shared.catalog);
+        shared.machines = menu::machines(game, &shared.catalog);
+        shared.crops = menu::crops(game, &shared.catalog, &shared.config);
+        shared.income = menu::usual_income(game, &shared.catalog, &shared.config);
+        shared.limit = menu::day_limit(game);
+        shared.wait_worth = eta::wait_worth(&game["me"]);
+        shared.menu = menu::sections(game, &shared.catalog, &shared.config);
+        let contest = &game["contest"];
+        if contest.is_object() {
+            let mine = &contest["me"];
+            shared.contest = if !is_true(&contest["on"]) {
+                String::new()
+            } else {
+                let count = |value: &Value| value.as_f64().unwrap_or(0.0) as i64;
+                let free = count(&contest["free_left"]);
+                if mine.is_object() {
+                    format!("大赛 {} 分，第 {} 名，还剩 {free} 竿", count(&mine["score"]), count(&mine["rank"]))
+                } else {
+                    format!("大赛进行中，还剩 {free} 竿")
+                }
+            };
+        }
+        let supplies = game["catalog"]["supplies"].as_array();
+        if let Some(item) = supplies.into_iter().flatten().find(|s| s["id"] == "fertilizer") {
+            shared.fertilizer_price = item["price"].as_i64().unwrap_or(0);
+            shared.fertilizer_pack = item["pack"].as_i64().unwrap_or(0);
+        }
+        if let Some(neighbors) = game["neighbors"].as_array() {
+            shared.neighbors = neighbors
+                .iter()
+                .map(|n| Neighbor {
+                    pid: n["pid"].as_str().unwrap_or_default().into(),
+                    label: format!(
+                        "{} ({})",
+                        n["farm_name"].as_str().unwrap_or_default(),
+                        n["name"].as_str().unwrap_or_default()
+                    ),
+                    level: n["level"].as_i64().unwrap_or(0),
+                    dog: is_true(&n["dog"]),
+                    stealable: n["stealable"].as_i64().unwrap_or(0),
+                })
+                .collect();
+        }
+        drop(shared);
+        // Nobody tells when another player buys something from the stall. Only the gold shows it.
+        if from_players > 0 {
+            let goods = income::bought(&offered, &game["me"]["stall"], |id| self.item_name(id));
+            self.log(&format!("{}：{goods}，得 {} 金币", income::STALL, menu::grouped(from_players)));
+        }
+    }
+
+    fn check(&mut self) -> Result<(), String> {
+        let game = self.api("", None)?;
+        if !game["me"].is_object() {
+            return Err(message(&game).to_owned());
+        }
+        self.apply(&game);
+        let spot = plan::fishing_spot(&game, &game["catalog"]["spots"]).map(|(id, bounty)| (id.to_owned(), bounty));
+        let contest = &game["contest"];
+        let until_contest = contest["start"].as_f64().unwrap_or(0.0) - game["now"].as_f64().unwrap_or_else(now);
+        let contest_near = is_true(&contest["on"]) || (0.0..CONTEST_MARGIN).contains(&until_contest);
+        self.check_again = false;
+        self.contest_start = contest["start"].as_f64();
+        let me = game["me"].clone();
+        // A big fish that waits for the player blocks every cast, so the farm gets its turn meanwhile.
+        let pending = &me["pending_cast"]["id"];
+        let blocked = self.fight_cast.as_ref() == Some(pending)
+            && (self.left_to_player == self.fight_cast || !self.config().land_big_fish);
+        self.contest_fishing = self.config().contest
+            && is_true(&contest["on"])
+            && contest_casts(contest) > 0
+            && self.game_time() < contest["end"].as_f64().unwrap_or(0.0) - LAST_CAST
+            && !blocked;
+        if self.contest_fishing {
+            return self.fish_contest(&me, contest);
+        }
+        let contest_on = is_true(&contest["on"]);
+        let seen = self.actions;
+        // One problem should not stop the other jobs.
+        // Plots come first, so a new one is planted in the same check.
+        let (game, plot) = match self.buy_plot(&me) {
+            Ok(Some(state)) => (state, Ok(())),
+            Ok(None) => (game, Ok(())),
+            Err(error) => (game, Err(error)),
+        };
+        let farm = self.tend_farm(game.clone());
+        let jobs = self.do_jobs(game, seen);
+        let upgrade = self.upgrade_farm(&me);
+        let neighbors = self.watch_neighbors();
+        let done = plot.and(farm).and(jobs).and(upgrade).and(neighbors);
+        // Crops ripen and goods get ready during a long trip, so the next one waits until the farm is looked after.
+        let trips: [fn(&mut Self, &Value) -> Result<(), String>; 3] = [Self::dig, Self::catch_bugs, Self::dive];
+        let mut trips_done = Ok(());
+        for trip in trips {
+            let started = Instant::now();
+            let result = trip(self, &me);
+            if result.is_ok() && started.elapsed() > LONG_TRIP {
+                self.check_again = true;
+                return done.and(trips_done);
+            }
+            trips_done = trips_done.and(result);
+        }
+        // The daily casts are kept while a contest runs.
+        let fish = if contest_on && self.config().contest {
+            Ok(())
+        } else {
+            self.fish(&me, spot, contest_near)
+        };
+        done.and(trips_done).and(fish)
+    }
+
+    /// Sends one request and logs the answer. Returns whether the game accepted it.
+    fn send(&mut self, request: &Request) -> Result<bool, String> {
+        self.bring_pet(menu::text(&request.body["action"]))?;
+        let reply = self.api(request.route, Some(request.body.clone()))?;
+        self.log_answer(&request.name, &reply);
+        self.apply(&reply["state"]);
+        self.actions += is_true(&reply["ok"]) as u64;
+        pause(800, 1500);
+        self.steal_on_time();
+        Ok(is_true(&reply["ok"]))
+    }
+
+    /// Handles the buttons pressed on the "操作" page, in order.
+    fn run_requests(&mut self) {
+        loop {
+            let next = lock(&self.state).requests.front().cloned();
+            let Some(request) = next else { return };
+            let result = if request.route == "/help" { self.help(&request) } else { self.send(&request).map(drop) };
+            // It stays in the list until now, so the window shows it as busy.
+            lock(&self.state).requests.pop_front();
+            if let Err(error) = result {
+                self.log(&format!("{}：{error}", request.name));
+            }
+        }
+    }
+
+    /// Does everything that can be done at once. Collected goods can complete orders and leave animals hungry,
+    /// so the farm is looked at again until nothing is left to do.
+    fn do_jobs(&mut self, mut game: Value, mut seen: u64) -> Result<(), String> {
+        for _ in 0..JOB_ROUNDS {
+            if self.actions != seen {
+                game = self.api("", None)?;
+                self.apply(&game);
+            }
+            seen = self.actions;
+            self.run_jobs(plan::automatic(&game, &game["catalog"], &self.config()), &game)?;
+            if self.actions == seen {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn run_jobs(&mut self, jobs: Vec<Request>, game: &Value) -> Result<(), String> {
+        for job in jobs {
+            let key = job.body.to_string();
+            if self.is_refused(&key) {
+                continue;
+            }
+            if !self.send(&job)? {
+                self.refused.insert(key, Instant::now() + refused_wait(&job, game));
+            }
+        }
+        Ok(())
+    }
+
+    /// Waters a neighbor's plots as long as the game allows it today. Returns how many were dry.
+    fn water_for(&mut self, pid: &str, farm: &Value) -> Result<usize, String> {
+        // Plots after these are in the greenhouse, where visitors cannot help.
+        let limit = lock(&self.state).catalog["plots_field"].as_u64().unwrap_or(12) as usize;
+        let dry = thirsty_plots(farm, limit);
+        for plot in &dry {
+            let body = json!({"pid": pid, "plot": plot, "what": "water"});
+            let request = Request { name: "帮浇水".into(), route: "/help", body };
+            if lock(&self.state).help_left < 1 || !self.send(&request)? {
+                break;
+            }
+        }
+        Ok(dry.len())
+    }
+
+    fn help(&mut self, request: &Request) -> Result<(), String> {
+        let pids: Vec<String> = match request.body["pid"].as_str() {
+            Some(pid) => vec![pid.to_owned()],
+            None => lock(&self.state).neighbors.iter().map(|n| n.pid.clone()).collect(),
+        };
+        let mut dry = 0;
+        for pid in &pids {
+            if lock(&self.state).help_left < 1 {
+                break;
+            }
+            let farm = self.visit(pid)?;
+            pause(800, 1500);
+            dry += self.water_for(pid, &farm)?;
+        }
+        if dry == 0 {
+            self.log(if pids.len() == 1 { "帮浇水：这家现在没有要浇的菜" } else { "帮浇水：现在没有哪家要浇水" });
+        }
+        Ok(())
+    }
+
+    fn affordable(&self, price: i64) -> bool {
+        (1..=MAX_UPGRADE_COST).contains(&price) && lock(&self.state).gold - price >= UPGRADE_RESERVE
+    }
+
+    /// Buys at most one plot per check. Returns the new game state after a purchase.
+    fn buy_plot(&mut self, me: &Value) -> Result<Option<Value>, String> {
+        let next = &me["next_plot"];
+        let (Some(price), Some(needed), Some(level)) =
+            (next["price"].as_i64(), next["level"].as_i64(), me["level"].as_i64())
+        else {
+            return Ok(None);
+        };
+        if !self.config().buy_plots || level < needed || !self.affordable(price) {
+            return Ok(None);
+        }
+        let state = self.act("开地", json!({"action": "buy_plot"}))?["state"].take();
+        Ok(state["me"].is_object().then_some(state))
+    }
+
+    /// Buys at most one perk per check.
+    fn upgrade_farm(&mut self, me: &Value) -> Result<(), String> {
+        let (config, catalog) = (self.config(), lock(&self.state).catalog.clone());
+        let Some((price, id)) = plan::next_perk(me, &catalog, &config).filter(|_| config.upgrade) else { return Ok(()) };
+        if !self.affordable(price) {
+            return Ok(());
+        }
+        self.act("升级", json!({"action": "upgrade_perk", "perk": id}))?;
+        Ok(())
+    }
+
+    /// Makes at most one cast per check, so fishing never holds up the farm.
+    fn fish(&mut self, me: &Value, spot: Option<(String, bool)>, contest_near: bool) -> Result<(), String> {
+        if !self.config().fish {
+            return Ok(());
+        }
+        // With contest fishing on, a waiting fish must not block the contest.
+        let stay_out = contest_near && !self.config().contest;
+        if self.finish_open_cast(me, stay_out)? {
+            return Ok(());
+        }
+        // Contests have prizes for other players, so the app stays out of them.
+        if contest_near || me["casts_left"].as_i64().unwrap_or(0) < 1 {
+            return Ok(());
+        }
+        if self.next_theft().is_some_and(|(_, at)| at - self.game_time() < BUSY_BEFORE_STEAL) {
+            return Ok(());
+        }
+        let (spot, bounty) = spot.ok_or("还没有能钓鱼的地方")?;
+        // Rarer fish do not help a bounty, which mostly asks for common ones.
+        let bait = if !bounty && menu::number(&me["items"][GOLD_BAIT]) > 0 { GOLD_BAIT } else { "" };
+        self.bring_pet("cast")?;
+        let reply = self.api("/act", Some(json!({"action": "cast", "spot": spot, "bait": bait})))?;
+        self.apply(&reply["state"]);
+        let cast = &reply["cast"];
+        if !is_true(&reply["ok"]) || cast["id"].is_null() {
+            return Err(format!("钓鱼：{}", message(&reply)));
+        }
+        wait_for_bite(cast)?;
+        self.reel(cast["id"].clone())?;
+        self.land_big_fish(stay_out)
+    }
+
+    /// Whether no theft and no contest starts within this many seconds.
+    fn quiet_for(&self, seconds: f64) -> bool {
+        let soon = self.game_time() + seconds;
+        let contest = self.contest_start.filter(|_| self.config().contest);
+        let theft = self.next_theft().map(|(_, at)| at);
+        !contest.is_some_and(|t| t > self.game_time() && t < soon) && !theft.is_some_and(|t| t < soon)
+    }
+
+    fn item_name(&self, id: &str) -> String {
+        let shared = lock(&self.state);
+        let items = &shared.catalog["items"];
+        let item = if items.is_object() { items.get(id) } else { menu::list(items).find(|i| i["id"] == id) };
+        item.map(|i| menu::text(&i["name"])).filter(|n| !n.is_empty()).unwrap_or(id).to_owned()
+    }
+
+    /// Edge fails when its folder has a long path, so this is not next to the program.
+    fn browser_folder(&self) -> PathBuf {
+        std::env::temp_dir().join(file_name("farm-helper-browser", lock(&self.state).slot, ""))
+    }
+
+    /// Plays something on the hidden farm page, which reports the result to the game itself.
+    /// Returns the farm afterwards. After a failure the same thing waits for a while.
+    fn on_the_page<T>(&mut self, what: &str, play: impl FnOnce(&str, &Path) -> Result<T, String>) -> Result<Option<(T, Value)>, String> {
+        if self.is_refused(what) {
+            return Ok(None);
+        }
+        let url = format!("{FARM_PREFIX}{}", self.token()?);
+        lock(&self.state).status = format!("正在{what}…");
+        let outcome = play(&url, &self.browser_folder());
+        lock(&self.state).status = "检查中…".into();
+        let game = self.api("", None)?;
+        self.apply(&game);
+        match outcome {
+            Ok(outcome) => Ok(Some((outcome, game))),
+            Err(error) => {
+                self.log(&format!("{what}：{error}，过会儿再试"));
+                self.refused.insert(what.into(), Instant::now() + REFUSED_WAIT);
+                Ok(None)
+            }
+        }
+    }
+
+    fn catch_bugs(&mut self, me: &Value) -> Result<(), String> {
+        let bugs: BTreeSet<&str> =
+            menu::list(&me["forage"]["spawns"]).filter(|s| s["kind"] == "bug").map(|s| menu::text(&s["item"])).collect();
+        if !self.config().bugs || bugs.is_empty() || !self.quiet_for(BUGS_TIME) {
+            return Ok(());
+        }
+        let before = lock(&self.state).count;
+        let Some((results, game)) = self.on_the_page("抓虫", bugs::play)? else { return Ok(()) };
+        // What is in the barn now is what really was caught.
+        let more = |id: &&str| menu::number(&game["me"]["barn"][*id]) - menu::number(&me["barn"][*id]);
+        let caught: Vec<String> = bugs
+            .iter()
+            .filter(|id| more(id) > 0)
+            .map(|id| format!("{} ×{}", self.item_name(id), more(id)))
+            .collect();
+        let missed = results.iter().filter(|caught| !**caught).count();
+        let mut parts = Vec::new();
+        if !caught.is_empty() {
+            parts.push(format!("抓到 {}", caught.join("、")));
+        }
+        if missed > 0 {
+            parts.push(format!("跑了 {missed} 只"));
+        }
+        self.log_trip(before, format!("抓虫：{}", if parts.is_empty() { "没抓到".into() } else { parts.join("，") }), "");
+        // A bug that still sits there does not open the page again and again.
+        self.refused.insert("抓虫".into(), Instant::now() + REFUSED_WAIT);
+        Ok(())
+    }
+
+    fn dive(&mut self, me: &Value) -> Result<(), String> {
+        let (dive, level) = (&me["dive"], menu::number(&me["level"]));
+        if !self.config().dive || !dive.is_object() || level < menu::number(&dive["level"]) {
+            return Ok(());
+        }
+        if let Some(deadline) = dive["cur"]["deadline"].as_f64() {
+            // The player may be in the water on the farm page. A dive long out of air was left behind, so end it.
+            if self.game_time() > deadline + 60.0 {
+                self.act("潜水", json!({"action": "dive_up"}))?;
+            }
+            return Ok(());
+        }
+        if menu::number(&dive["left"]) < 1 || !self.quiet_for(DIVE_TIME) {
+            return Ok(());
+        }
+        let sea = lock(&self.state).catalog["sea"].clone();
+        let finds: Finds = menu::list(&sea)
+            .map(|find| {
+                let id = menu::text(&find["id"]).to_owned();
+                (id, Find { name: menu::text(&find["name"]).into(), price: find["price"].as_f64().unwrap_or(0.0) })
+            })
+            .collect();
+        let before = lock(&self.state).count;
+        if let Some((found, game)) = self.on_the_page("潜水", |url, profile| dive::play(url, profile, &finds))? {
+            let left = menu::number(&game["me"]["dive"]["left"]);
+            self.log_trip(before, format!("潜水：{found}"), &format!("，今天还能下水 {left} 次"));
+        }
+        Ok(())
+    }
+
+    /// Uses the energy in the mine, as deep down as it gets.
+    fn dig(&mut self, me: &Value) -> Result<(), String> {
+        let (mine, level) = (&me["mine"], menu::number(&me["level"]));
+        let inside = menu::number(&mine["floor"]) > 0;
+        if !inside {
+            self.dug = None;
+        }
+        if !self.config().mine || level < menu::number(&mine["level"]) || !self.quiet_for(TRIP_TIME) {
+            return Ok(());
+        }
+        let mut mine = mine.clone();
+        let mut meals = 0;
+        if inside {
+            // The player may be digging on the farm page. Go on only when nothing has changed for a while.
+            let look = json!([mine["floor"], mine["cells"]]);
+            match &self.dug {
+                Some((seen, since)) if *seen == look => {
+                    if since.elapsed() < ABANDONED {
+                        return Ok(());
+                    }
+                }
+                _ => {
+                    self.dug = Some((look, Instant::now()));
+                    return Ok(());
+                }
+            }
+        } else {
+            let full = menu::number(&mine["en_max"]).min(mine::FULL_TRIP);
+            if full < 1 || mine::energy(&mine) < full {
+                return Ok(());
+            }
+            meals = self.eat()?;
+            mine = self.dig_step(json!({"action": "mine_enter", "floor": mine::entry_floor(&mine)}))?.0;
+        }
+        let first = menu::number(&mine["floor"]);
+        let before = lock(&self.state).count;
+        let mut found: BTreeMap<String, i64> = BTreeMap::new();
+        let result = self.dig_floors(&mut mine, &mut found);
+        let left = self.dig_step(json!({"action": "mine_leave"}));
+        let found: Vec<String> = found
+            .iter()
+            .map(|(id, count)| if id == "gold" { format!("{count} 金币") } else { format!("{} ×{count}", self.item_name(id)) })
+            .collect();
+        let found = if found.is_empty() { "什么也没挖到".into() } else { format!("得 {}", found.join("、")) };
+        let ate = if meals > 0 { format!("吃了 {meals} 个面包，") } else { String::new() };
+        self.log_trip(before, format!("挖矿：{ate}从第 {first} 层挖到第 {} 层，{found}", menu::number(&mine["floor"])), "");
+        result.and(left.map(drop))
+    }
+
+    /// Eats spare bread, so one trip gets deeper. Only as much as there is time to use before something else is due.
+    fn eat(&mut self) -> Result<i64, String> {
+        // Orders may have taken bread since this check began.
+        let game = self.api("", None)?;
+        self.apply(&game);
+        let mut meals = plan::meals(&game, &game["catalog"], &self.config());
+        while meals > 0 && !self.quiet_for(TRIP_TIME + MEAL_TIME * meals as f64) {
+            meals -= 1;
+        }
+        for eaten in 0..meals {
+            if let Err(error) = self.dig_step(json!({"action": "eat", "item": plan::BREAD})) {
+                // The trip works without food too.
+                self.log(&error);
+                return Ok(eaten);
+            }
+        }
+        Ok(meals)
+    }
+
+    fn dig_floors(&mut self, mine: &mut Value, found: &mut BTreeMap<String, i64>) -> Result<(), String> {
+        let ores = lock(&self.state).catalog["ores"].clone();
+        while mine::energy(mine) > 0 && self.config().mine && !self.paused() && self.quiet_for(LEAVE_TIME) {
+            let body = if mine::has_ladder(mine) {
+                json!({"action": "mine_down"})
+            } else {
+                let Some(cell) = mine::best_rock(mine, &ores) else { break };
+                json!({"action": "mine_hit", "cell": cell})
+            };
+            let (now, events) = self.dig_step(body)?;
+            *mine = now;
+            for event in menu::list(&events).filter(|e| e["type"] == "mine_break") {
+                for (item, count) in menu::needs(&event["items"]) {
+                    *found.entry(item.clone()).or_default() += count;
+                }
+                if menu::number(&event["gold"]) > 0 {
+                    *found.entry("gold".into()).or_default() += menu::number(&event["gold"]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends one step and returns the mine after it, and what happened.
+    fn dig_step(&mut self, body: Value) -> Result<(Value, Value), String> {
+        let mut reply = self.api("/act", Some(body))?;
+        self.apply(&reply["state"]);
+        if !is_true(&reply["ok"]) {
+            return Err(format!("挖矿：{}", message(&reply)));
+        }
+        pause(600, 1100);
+        Ok((reply["state"]["me"]["mine"].take(), reply["events"].take()))
+    }
+
+    /// Returns whether an earlier cast was still open.
+    fn finish_open_cast(&mut self, me: &Value, stay_out: bool) -> Result<bool, String> {
+        let pending = &me["pending_cast"]["id"];
+        if pending.is_null() {
+            return Ok(false);
+        }
+        // Reel it once, to see if it is a fight.
+        if self.fight_cast.as_ref() != Some(pending) {
+            self.reel(pending.clone())?;
+        }
+        self.land_big_fish(stay_out)?;
+        Ok(true)
+    }
+
+    /// Fishes in the contest arena for a while, only with the free casts of the contest.
+    fn fish_contest(&mut self, me: &Value, contest: &Value) -> Result<(), String> {
+        self.finish_open_cast(me, false)?;
+        let end = contest["end"].as_f64().unwrap_or(0.0);
+        let mut casts = contest_casts(contest);
+        let (mut since, mut world) = (json!(0), json!(0));
+        let started = Instant::now();
+        while casts > 0 && self.config().contest && !self.paused() && self.game_time() < end - LAST_CAST {
+            // A big fish that could not be landed blocks every cast until the player lands it.
+            if lock(&self.state).big_fish || started.elapsed() > CONTEST_ROUND {
+                self.check_again = true;
+                return Ok(());
+            }
+            self.run_requests();
+            // The free casts only count for players who are in the arena, and landing a fish leaves it.
+            let (x, y) = ARENA_SHORE;
+            let stand = json!({"at": "arena", "since": since, "world": world, "x": x, "y": y, "face": "up", "moving": false});
+            let reply = self.api("/presence", Some(stand))?;
+            if !is_true(&reply["ok"]) {
+                return Err(format!("钓鱼大赛：进不了赛场，{}", message(&reply)));
+            }
+            (since, world) = (reply["seq"].clone(), reply["wseq"].clone());
+
+            let (x, y) = ARENA_POND;
+            self.bring_pet("cast")?;
+            let body = json!({"action": "cast", "spot": "pond", "bait": "", "bx": x, "by": y});
+            let reply = self.api("/act", Some(body))?;
+            self.apply(&reply["state"]);
+            let cast = &reply["cast"];
+            if !is_true(&reply["ok"]) || cast["id"].is_null() {
+                return Err(format!("钓鱼大赛：{}", message(&reply)));
+            }
+            casts -= 1;
+            wait_for_bite(cast)?;
+            let contest = self.reel(cast["id"].clone())?;
+            if contest.is_object() {
+                casts = contest_casts(&contest);
+            }
+            self.land_big_fish(false)?;
+            pause(300, 700);
+        }
+        self.api("/presence", Some(json!({"leave": true})))?;
+        self.check_again = true; // The next check follows at once and does the farm work
+        Ok(())
+    }
+
+    /// Plays the fight of a hooked big fish on the farm page, if there is one and it is allowed.
+    fn land_big_fish(&mut self, contest_near: bool) -> Result<(), String> {
+        let hooked = lock(&self.state).big_fish;
+        if !hooked || contest_near || !self.config().land_big_fish || self.left_to_player == self.fight_cast {
+            return Ok(());
+        }
+        let url = format!("{FARM_PREFIX}{}", self.token()?);
+        let before = lock(&self.state).count;
+        lock(&self.state).landing = true;
+        let outcome = land::play(&url, &self.browser_folder());
+        lock(&self.state).landing = false;
+        // The entry in the log also tells what the farm got besides the fish.
+        let seen = self.api("", None).map(|game| self.apply(&game));
+        match outcome {
+            Ok(outcome) => {
+                lock(&self.state).fish_caught += i64::from(outcome.caught);
+                self.log_trip(before, format!("大鱼：{}", outcome.text), "");
+            }
+            Err(error) => {
+                self.left_to_player = self.fight_cast.clone();
+                self.log(&format!("大鱼：{error}，去农场网页把它拉上来"));
+            }
+        }
+        seen
+    }
+
+    /// Returns the contest after the catch.
+    fn reel(&mut self, cast: Value) -> Result<Value, String> {
+        let mut reply = self.api("/act", Some(json!({"action": "reel", "cast": cast})))?;
+        self.apply(&reply["state"]);
+        let event = |kind: &str| reply["events"].as_array().into_iter().flatten().find(|e| e["type"] == kind);
+        if let Some(fight) = event("fight") {
+            // The farm page runs the fight and reports how it ended, so this app never reports it.
+            self.fight_cast = Some(if fight["cast"].is_null() { cast } else { fight["cast"].clone() });
+            lock(&self.state).big_fish = true;
+            let hint = if self.config().land_big_fish { "" } else { "，去农场网页把它拉上来" };
+            self.log(&format!("钓鱼：大鱼上钩了{hint}"));
+            return Ok(reply["state"]["contest"].take());
+        }
+        if event("catch").is_some() {
+            lock(&self.state).fish_caught += 1;
+        }
+        self.log(&format!("钓鱼：{}", message(&reply)));
+        Ok(reply["state"]["contest"].take())
+    }
+
+    fn tend_farm(&mut self, mut game: Value) -> Result<(), String> {
+        let plots = |game: &Value| game["me"]["plots"].as_array().cloned().unwrap_or_default();
+        let ripe = |p: &Value, time: f64| {
+            p["crop"].is_string() && (is_true(&p["ripe"]) || p["ready_at"].as_f64().is_some_and(|t| t + RIPE_MARGIN <= time))
+        };
+        let clock = |game: &Value| game["now"].as_f64().unwrap_or_else(now);
+
+        if self.config().harvest && plots(&game).iter().any(|p| ripe(p, clock(&game))) {
+            game = self.act("收获", json!({"action": "harvest", "plot": "all"}))?["state"].take();
+        }
+
+        let config = self.config();
+        if config.plant && plots(&game).iter().any(|p| !p["crop"].is_string()) {
+            let catalog = lock(&self.state).catalog.clone();
+            for body in plan::planting(&game, &catalog, &config)? {
+                game = self.act("播种", body)?["state"].take();
+            }
+        }
+
+        let time = clock(&game);
+        if self.config().water
+            && plots(&game).iter().any(|p| p["crop"].is_string() && !ripe(p, time) && !is_true(&p["watered"]))
+        {
+            game = self.act("浇水", json!({"action": "water", "plot": "all"}))?["state"].take();
+        }
+
+        let config = self.config();
+        let slow = plan::slow_plots(&game, &lock(&self.state).catalog, &config);
+        if config.fertilize && !slow.is_empty() {
+            let needed = slow.len() as i64;
+            let mut bags = lock(&self.state).fertilizer;
+            if config.buy_fertilizer && bags < needed {
+                self.buy_fertilizer(needed - bags)?;
+                bags = lock(&self.state).fertilizer;
+            }
+            for plot in slow.into_iter().take(bags.max(0) as usize) {
+                self.act("施肥", json!({"action": "fertilize", "plot": plot}))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Buys whole packs, enough for `missing` plots, unless the gold is needed for the reserve.
+    fn buy_fertilizer(&mut self, missing: i64) -> Result<(), String> {
+        let (price, pack) = {
+            let shared = lock(&self.state);
+            (shared.fertilizer_price, shared.fertilizer_pack)
+        };
+        if pack < 1 || !(1..=MAX_FERTILIZER_PRICE).contains(&price) {
+            return Err("肥料价格不对劲，没有买".into());
+        }
+        let count = (missing + pack - 1) / pack * pack;
+        if !self.affordable(count * price) {
+            return Ok(());
+        }
+        self.act("买肥料", json!({"action": "buy_supply", "item": "fertilizer", "count": count}))?;
+        Ok(())
+    }
+
+    fn may_steal(&self, neighbor: &Neighbor) -> bool {
+        let shared = lock(&self.state);
+        let config = &shared.config;
+        config.steal && !(config.skip_dogs && neighbor.dog) && !config.never_steal.contains(&neighbor.pid)
+    }
+
+    fn watch_neighbors(&mut self) -> Result<(), String> {
+        let neighbors = lock(&self.state).neighbors.clone();
+        for neighbor in neighbors {
+            self.run_requests();
+            self.steal_on_time();
+            // A crop is free here since a moment ago and its time has not come yet.
+            let free = lock(&self.state).next_free.get(&neighbor.pid).copied().flatten();
+            if free.is_some_and(|t| t <= self.game_time()) && self.may_steal(&neighbor) {
+                continue;
+            }
+            let (stale, tried) = match self.scans.get(&neighbor.pid) {
+                Some(scan) => (
+                    scan.at.elapsed() > SCAN_INTERVAL,
+                    scan.tried_at.is_some_and(|at| at.elapsed() < STEAL_RETRY),
+                ),
+                None => (true, false),
+            };
+            let steal = neighbor.stealable > 0 && !tried && self.may_steal(&neighbor);
+            if !stale && !steal {
+                continue;
+            }
+            let farm = self.visit(&neighbor.pid)?;
+            if steal {
+                self.steal_from(&neighbor, &farm)?;
+            }
+            if self.config().help {
+                self.water_for(&neighbor.pid, &farm)?;
+            }
+            pause(800, 1600);
+        }
+        Ok(())
+    }
+
+    fn visit(&mut self, pid: &str) -> Result<Value, String> {
+        let mut reply = self.api(&format!("/visit/{pid}"), None)?;
+        if !is_true(&reply["ok"]) {
+            return Err(format!("查看邻居：{}", message(&reply)));
+        }
+        let time = reply["now"].as_f64().unwrap_or_else(now);
+        let farm = reply["neighbor"].take();
+        // Plots after these are in the greenhouse, where nobody can steal.
+        let outdoors = lock(&self.state).catalog["plots_field"].as_u64().unwrap_or(12) as usize;
+        let next = farm["plots"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(outdoors)
+            .filter_map(|p| free_at(p, time))
+            .min_by(f64::total_cmp);
+        lock(&self.state).next_free.insert(pid.to_owned(), next);
+        let tried_at = self.scans.get(pid).and_then(|scan| scan.tried_at);
+        self.scans.insert(pid.to_owned(), Scan { at: Instant::now(), tried_at });
+        Ok(farm)
+    }
+
+    /// Steals from one plot. For the others the app comes back after the pause that the player wants, like somebody who
+    /// walks from plot to plot. Meanwhile it looks after the farm.
+    fn steal_from(&mut self, neighbor: &Neighbor, farm: &Value) -> Result<(), String> {
+        if let Some(scan) = self.scans.get_mut(&neighbor.pid) {
+            scan.tried_at = Some(Instant::now());
+        }
+        let time = self.game_time();
+        // For a crop that is free since a moment ago, `visit` has planned another visit.
+        let free = |plot: &Value| is_true(&plot["steal"]) && free_at(plot, time).is_none();
+        let plots = menu::list(&farm["plots"]).enumerate().filter(|(_, plot)| free(plot));
+        // Skip crops that were already taken or refused.
+        let mut open = plots
+            .map(|(index, plot)| (index, plot, format!("{}:{index}:{}", neighbor.pid, plot["planted_at"])))
+            .filter(|(_, _, key)| !self.attempted.contains(key) && !self.round.done.contains(key));
+        let (next, more) = (open.next(), open.next().is_some());
+        let Some((index, plot, key)) = next else {
+            self.round = Round::default();
+            return Ok(());
+        };
+        let setting = self.config().steal_pause;
+        let wait = steal_pause(setting);
+        if time < self.next_steal || !my_turn(&neighbor.pid, setting) {
+            self.come_back(&neighbor.pid);
+            return Ok(());
+        }
+        if self.round.pid != neighbor.pid {
+            self.round = Round { pid: neighbor.pid.clone(), ..Default::default() };
+        }
+        self.round.done.insert(key.clone());
+        self.attempted.insert(key.clone());
+        let reply = self.api("/steal", Some(json!({"pid": neighbor.pid, "plot": index})));
+        self.next_steal = self.game_time() + wait;
+        let reply = reply?;
+        let mut stolen = 0;
+        for event in menu::list(&reply["events"]) {
+            match event["type"].as_str() {
+                Some("steal") => stolen += event["count"].as_i64().unwrap_or(0),
+                Some("caught") => {
+                    lock(&self.state).bitten += 1;
+                    // The crop is still there, so a later round may try again.
+                    self.attempted.remove(&key);
+                }
+                _ => {}
+            }
+        }
+        lock(&self.state).stolen += stolen;
+        let mut text = format!("偷菜：{}", message(&reply));
+        if stolen > 0 && Theft::read(0, &text).is_none() {
+            // The game words it differently now, so the theft would be missing on the page with all thefts.
+            let id = plot["crop"].as_str().unwrap_or_default();
+            let crop = lock(&self.state).crops.iter().find(|c| c.id == id).map_or(id.to_owned(), |c| c.name.clone());
+            text = format!("偷菜：从 {} 家偷了 {stolen} 个{crop}", neighbor.label);
+        }
+        self.log(&text);
+        self.apply(&reply["state"]);
+        // Somebody else may have emptied this one plot. After a second refusal there is more wrong.
+        self.round.refused += usize::from(!is_true(&reply["ok"]));
+        if more && self.round.refused < 2 {
+            self.come_back(&neighbor.pid);
+        } else {
+            self.round = Round::default();
+        }
+        // The next request can be something else, so it does not follow at once either.
+        std::thread::sleep(Duration::from_secs_f64(between(1.5, 3.0).min(wait)));
+        Ok(())
+    }
+}
+
+/// How long to wait before a refused request is sent again. An order that is larger than the rest of the daily limit has to
+/// wait for the next day, in case the game does not let the last one go over it.
+fn refused_wait(job: &Request, game: &Value) -> Duration {
+    let me = &game["me"];
+    let order = menu::list(&me["orders"]).find(|o| job.body["action"] == "deliver" && o["slot"] == job.body["slot"]);
+    let over = order.is_some_and(|o| menu::number(&o["value"]) > menu::number(&me["day_value_left"]));
+    let day = game["day_end"].as_f64().zip(game["now"].as_f64()).map_or(0.0, |(end, now)| (end - now).max(0.0));
+    if over { REFUSED_WAIT.max(Duration::from_secs_f64(day)) } else { REFUSED_WAIT }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read};
+
+    #[test]
+    fn remembers_the_log_of_this_farm() {
+        let file = std::env::temp_dir().join(format!("farm-helper-log-{}.log", std::process::id()));
+        let removed = format!("2 {REMOVED}");
+        let lines = [
+            "1 偷菜：从 甲 家偷了 1 个小麦", "1 开地：开了第 9 块地（835 金币）", "1 卖出：卖了 12 样东西，得 12 金币", &removed,
+            "3 开地：开了第 7 块地（235 金币）", "4 偷菜：从 乙 家偷了 2 个南瓜；升到 9 级，奖励 63 金币", "5 出错：甲|乙 丙",
+        ];
+        std::fs::write(&file, lines.join("\n")).unwrap();
+        let (latest, thefts, costs, incomes) = remember(&file);
+        assert_eq!(latest, ["5|出错：甲|乙 丙", "4|偷菜：从 乙 家偷了 2 个南瓜；升到 9 级，奖励 63 金币", "3|开地：开了第 7 块地（235 金币）"], "without the farm that had the file before");
+        assert_eq!(thefts.iter().map(|t| t.from.as_str()).collect::<Vec<_>>(), ["乙"]);
+        assert_eq!(costs.iter().map(|c| c.gold).collect::<Vec<_>>(), [235]);
+        assert_eq!(incomes.iter().map(|i| i.gold).collect::<Vec<_>>(), [63]);
+        std::fs::write(&file, (0..500).map(|i| format!("{i} 已启动\n")).collect::<String>()).unwrap();
+        let (latest, ..) = remember(&file);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!((latest.len(), latest[0].as_str()), (KEPT_ENTRIES, "499|已启动"));
+        assert!(remember(&file).0.is_empty(), "a new farm has no log yet");
+    }
+
+    #[test]
+    fn an_order_beyond_the_daily_limit_is_not_repeated_until_the_next_day() {
+        let me = json!({"day_value_left": 40, "orders": [{"slot": 0, "value": 41}, {"slot": 1, "value": 40}]});
+        let wait = |action: &str, slot: i64, end: f64| {
+            let job = Request { name: String::new(), route: "/act", body: json!({"action": action, "slot": slot}) };
+            refused_wait(&job, &json!({"now": 1000.0, "day_end": end, "me": me})).as_secs()
+        };
+        assert_eq!(wait("deliver", 0, 19_000.0), 18_000);
+        assert_eq!(wait("deliver", 1, 19_000.0), 600, "it fits, so the game had another reason");
+        assert_eq!(wait("deliver_daily", 0, 19_000.0), 600);
+        assert_eq!(wait("deliver", 0, 1200.0), 600, "never sooner than others");
+    }
+
+    #[test]
+    fn plans_the_next_theft_shortly_after_a_crop_is_free() {
+        let delays: Vec<f64> = (0..500).map(|i| steal_delay(0, "a", 1000.0 + i as f64)).collect();
+        assert!(delays.iter().all(|d| STEAL_DELAY.contains(d)));
+        assert!(delays.iter().any(|d| *d < 1.3) && delays.iter().any(|d| *d > 3.2), "spread over the whole range");
+        let together = |(i, delay): &(usize, &f64)| (steal_delay(1, "a", 1000.0 + *i as f64) - **delay).abs() < 0.2;
+        assert!(delays.iter().enumerate().filter(together).count() < 125, "another farm of the player comes at another moment");
+
+        let state = State::default();
+        let mut bot = Bot::new(state.clone()).unwrap();
+        for (pid, free) in [("friend", Some(1000.0)), ("late", Some(3000.0)), ("early", Some(2000.0)), ("none", None)] {
+            let mut shared = lock(&state);
+            shared.neighbors.push(Neighbor { pid: pid.into(), ..Default::default() });
+            shared.next_free.insert(pid.into(), free);
+        }
+        lock(&state).config.never_steal.insert("friend".into());
+        lock(&state).config.steal = true;
+        let (neighbor, at) = bot.next_theft().unwrap();
+        assert_eq!(neighbor.pid, "early");
+        assert_eq!(at, 2000.0 + steal_delay(0, "early", 2000.0));
+        bot.paused_until = Some(Instant::now() + SLOW_DOWN);
+        assert!(bot.next_theft().is_none(), "waits when the game asked for a break");
+        bot.paused_until = None;
+        bot.contest_fishing = true;
+        assert!(bot.next_theft().is_none(), "steals nothing while it fishes in a contest");
+        bot.contest_fishing = false;
+        assert!(bot.next_theft().is_some());
+        lock(&state).config.steal = false;
+        assert!(bot.next_theft().is_none());
+    }
+
+    /// Stands in for the game. It answers each request with what `answer` returns for its route and body.
+    fn game(answer: impl Fn(&str, &Value) -> Value + Send + 'static) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = BufReader::new(stream.unwrap());
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") && stream.read_line(&mut head).unwrap() > 0 {}
+                let size = head.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ")?.parse().ok());
+                let mut body = vec![0; size.unwrap_or(0)];
+                stream.read_exact(&mut body).unwrap();
+                let route = head.split(' ').nth(1).unwrap().strip_prefix("/api/farm/test").unwrap();
+                let reply = answer(route, &serde_json::from_slice(&body).unwrap_or_default()).to_string();
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
+                stream.get_mut().write_all((head + &reply).as_bytes()).unwrap();
+            }
+        });
+        format!("http://{address}")
+    }
+
+    #[test]
+    fn writes_down_what_each_purchase_cost() {
+        let state = |spent: i64, wants: Value| {
+            let me = json!({"plots": [], "stats": {"spent": spent}, "wants": wants});
+            json!({"me": me, "catalog": {"items": {"wool": {"name": "羊毛"}}}})
+        };
+        let farm = state(1000, json!([null]));
+        let server = game(move |_, body| match menu::text(&body["action"]) {
+            "buy_bench" => json!({"ok": true, "msg": "加工坊多了一个台子，现在能同时做 3 样", "state": state(1500, json!([null]))}),
+            "upgrade_perk" => json!({"ok": true, "msg": "沃土升到 5 级（360 金币）", "state": state(1860, json!([null]))}),
+            "want" => json!({"ok": true, "msg": "挂出去了：收 2 个羊毛，一个 58 金币（先押 116 金币）",
+                "state": state(1976, json!([{"item": "wool", "n": 1, "got": 1, "price": 58}]))}),
+            _ => json!({"ok": false, "msg": "金币不够"}),
+        });
+        let _ = std::fs::remove_file(log_file(98));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), ..Default::default() };
+        let shared: State = Arc::new(Mutex::new(Shared { slot: 98, config, ..Default::default() }));
+        let mut bot = Bot { server, ..Bot::new(shared.clone()).unwrap() };
+        bot.apply(&farm);
+        for (name, action) in [("加机器", "buy_bench"), ("开地", "buy_plot"), ("升级", "upgrade_perk"), ("求购（羊毛 ×2，每个 58 金币）", "want")] {
+            bot.send(&menu::act(name, json!({"action": action}))).unwrap();
+        }
+        let costs: Vec<(i64, i64)> = lock(&shared).costs.iter().map(|c| (c.gold, c.deposit)).collect();
+        assert_eq!(costs, [(500, 0), (360, 0), (58, 58)], "the first price only shows in the game's own count");
+        assert_eq!(lock(&shared).count.spent, 1976);
+        assert!(lock(&shared).log.iter().any(|entry| entry.ends_with("|加机器：加工坊多了一个台子，现在能同时做 3 样（花了 500 金币）")));
+        let kept = remember(&log_file(98)).2;
+        assert_eq!(kept.iter().map(|c| c.gold + c.deposit).sum::<i64>(), 976, "it is still known after a restart");
+        let _ = std::fs::remove_file(log_file(98));
+    }
+
+    #[test]
+    fn writes_down_all_that_came_in() {
+        // The farm with the gold it earned, the part of it from other players, its level, and what lies on the stall.
+        let state = |earned: i64, players: i64, level: i64, scarabs: i64| {
+            let stats = json!({"earned": earned, "spent": 10, "stall_gold": players});
+            let stall = json!([{"slot": 0, "item": "scarab", "n": scarabs, "price": 100}, null]);
+            json!({"me": {"plots": [], "level": level, "stats": stats, "stall": stall}, "catalog": {"items": {"scarab": {"name": "金龟子"}}}})
+        };
+        let server = game(move |route, body| match (route, menu::text(&body["action"])) {
+            ("/want_sell", _) => json!({"ok": true, "msg": "卖给 乙 1 个羊毛，到手 55 金币", "state": state(1270, 211, 8, 4)}),
+            (_, "mail_claim") => json!({"ok": true, "msg": "领到了", "state": state(1215, 156, 8, 4)}), // 95 of it for a scarab from the stall
+            _ => json!({"ok": true, "msg": "卖了 12 样东西，得 12 金币", "state": state(1282, 211, 8, 4)}),
+        });
+        let _ = std::fs::remove_file(log_file(89));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), ..Default::default() };
+        let shared: State = Arc::new(Mutex::new(Shared { slot: 89, config, ..Default::default() }));
+        let mut bot = Bot { server, ..Bot::new(shared.clone()).unwrap() };
+        bot.apply(&state(1000, 61, 8, 5)); // Nobody knows when somebody bought from the farm before the app was started
+        bot.send(&menu::act("领奖励（信箱）", json!({"action": "mail_claim"}))).unwrap();
+        bot.send(&Request { name: "卖给 乙（羊毛 ×1，到手 55 金币）".into(), route: "/want_sell", body: json!({}) }).unwrap();
+        bot.send(&menu::act("卖出（小麦）", json!({"action": "sell"}))).unwrap();
+        bot.apply(&state(1472, 401, 8, 2));
+        let before = lock(&shared).count;
+        bot.apply(&state(1688, 496, 9, 1)); // While the app was in the water, somebody bought one more
+        bot.log_trip(before, "潜水：捞到 海马 ×1".into(), "，今天还能下水 1 次");
+        let before = lock(&shared).count;
+        bot.apply(&state(1692, 496, 9, 1));
+        bot.log_trip(before, "大鱼：少见 鲤鱼 2.33 kg · 卖了 4 金".into(), "");
+
+        let log: Vec<String> = lock(&shared).log.iter().rev().map(|entry| entry.split_once('|').unwrap().1.to_owned()).collect();
+        assert_eq!(log, [
+            "领奖励（信箱）：领到了（得 120 金币）",
+            "摊位：有人买走了 1 个金龟子，得 95 金币",
+            "卖给 乙（羊毛 ×1，到手 55 金币）：卖给 乙 1 个羊毛，到手 55 金币",
+            "卖出（小麦）：卖了 12 样东西，得 12 金币",
+            "摊位：有人买走了 2 个金龟子，得 190 金币",
+            "摊位：有人买走了 1 个金龟子，得 95 金币",
+            "潜水：捞到 海马 ×1，宝箱里有 58 金币，今天还能下水 1 次；升到 9 级，奖励 63 金币",
+            "大鱼：少见 鲤鱼 2.33 kg · 卖了 4 金",
+        ]);
+        let gold = |incomes: &[Income]| incomes.iter().map(|i| i.gold).collect::<Vec<_>>();
+        let known = gold(&lock(&shared).incomes);
+        assert_eq!(known, [120, 95, 55, 12, 190, 95, 58, 63, 4]);
+        assert_eq!(known.iter().sum::<i64>(), lock(&shared).count.earned - 1000, "the game counted the same");
+        assert_eq!(gold(&remember(&log_file(89)).3), known, "it is still known after a restart");
+        let _ = std::fs::remove_file(log_file(89));
+    }
+
+    #[test]
+    fn finishes_its_round_before_it_makes_way_and_goes_on_when_nobody_came() {
+        // The game answers slowly, so somebody can ask for a rest in the middle of a round.
+        let (seen, requests) = channel();
+        let server = game(move |_, _| {
+            seen.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            json!({"me": {"plots": [], "level": 3}})
+        });
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), ..Default::default() };
+        let state: State = Arc::new(Mutex::new(Shared { slot: 88, config, ..Default::default() }));
+        let bot = Bot { server, ..Bot::new(state.clone()).unwrap() };
+        let (wake, woken) = channel();
+        let worker = std::thread::spawn(move || bot.run("已更新到 1.0.1", woken));
+        let soon = Duration::from_secs(8);
+        requests.recv_timeout(soon).expect("the first round starts at once");
+        lock(&state).leaving = true;
+        wake.send(()).unwrap();
+        assert!(!lock(&state).resting, "the round is not over");
+        let since = Instant::now();
+        while !lock(&state).resting {
+            assert!(since.elapsed() < soon, "it never comes to rest");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        while requests.try_recv().is_ok() {}
+        wake.send(()).unwrap();
+        assert!(requests.recv_timeout(Duration::from_millis(700)).is_err(), "nothing starts while it rests");
+        lock(&state).leaving = false;
+        wake.send(()).unwrap();
+        requests.recv_timeout(soon).expect("it goes on at once");
+        assert!(!lock(&state).resting);
+        assert!(lock(&state).log.iter().any(|entry| entry.ends_with("|已更新到 1.0.1")));
+        lock(&state).leaving = true;
+        drop(wake); // The window was closed, also while the farm rests
+        worker.join().unwrap();
+        let _ = std::fs::remove_file(log_file(88));
+    }
+
+    /// A bot next to a neighbor whose crops can all be taken. `outcome` is the game's answer to a theft from a plot.
+    /// Also returns the thefts that the game sees: when, and from which plot.
+    fn thief(slot: usize, plots: u64, pause: [f64; 2], outcome: impl Fn(u64) -> Value + Send + 'static) -> (Bot, Receiver<(Instant, u64)>) {
+        let (seen, thefts) = channel();
+        let taken = Mutex::new(HashSet::new());
+        let pid = format!("a{slot}"); // Other tests run at the same time, and all farms take turns at one neighbor
+        let name = pid.clone();
+        let server = game(move |route, body| {
+            let mut taken = taken.lock().unwrap();
+            if route == format!("/visit/{name}") {
+                let plot = |i| json!({"crop": "wheat", "planted_at": 1.0, "ready_at": 2.0, "steal": !taken.contains(&i)});
+                return json!({"ok": true, "now": now(), "neighbor": {"plots": (0..plots).map(plot).collect::<Vec<_>>()}});
+            }
+            assert_eq!((route, &body["pid"]), ("/steal", &json!(name)));
+            let plot = body["plot"].as_u64().unwrap();
+            seen.send((Instant::now(), plot)).unwrap();
+            let reply = outcome(plot);
+            if reply["events"][0]["type"] == "steal" {
+                taken.insert(plot);
+            }
+            reply
+        });
+        let _ = std::fs::remove_file(log_file(slot));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), steal: true, steal_pause: pause, ..Default::default() };
+        let next_free = [(pid.clone(), Some(now() - 60.0))].into();
+        let neighbors = vec![Neighbor { pid, stealable: plots as i64, ..Default::default() }];
+        let state = Arc::new(Mutex::new(Shared { slot, config, neighbors, next_free, ..Default::default() }));
+        (Bot { server, ..Bot::new(state).unwrap() }, thefts)
+    }
+
+    /// Waits for each theft like `run` does, until no more is planned.
+    fn steal_all(bot: &mut Bot) {
+        while let Some((_, at)) = bot.next_theft() {
+            std::thread::sleep(Duration::from_secs_f64((at - bot.game_time()).max(0.0)));
+            bot.steal_on_time();
+        }
+    }
+
+    fn stole(_: u64) -> Value {
+        json!({"ok": true, "msg": "从 甲 家偷了 1 个小麦", "events": [{"type": "steal", "count": 1}]})
+    }
+
+    #[test]
+    fn waits_between_two_thefts_as_long_as_the_player_wants() {
+        let (mut bot, thefts) = thief(90, 4, [1.1, 1.3], stole);
+        steal_all(&mut bot);
+        let thefts: Vec<(Instant, u64)> = thefts.try_iter().collect();
+        assert_eq!(thefts.iter().map(|(_, plot)| *plot).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        let pauses: Vec<f64> = thefts.windows(2).map(|pair| (pair[1].0 - pair[0].0).as_secs_f64()).collect();
+        assert!(pauses.iter().all(|pause| (1.05..1.6).contains(pause)), "{pauses:?}");
+        assert_eq!(lock(&bot.state).stolen, 4);
+        let _ = std::fs::remove_file(log_file(90));
+    }
+
+    #[test]
+    fn two_farms_at_one_neighbor_keep_apart_and_keep_their_pace() {
+        let (mut first, thefts) = thief(94, 6, [1.1, 1.3], stole);
+        let state = {
+            let first = lock(&first.state);
+            Shared { slot: 95, config: first.config.clone(), neighbors: first.neighbors.clone(), next_free: first.next_free.clone(), ..Default::default() }
+        };
+        let mut second = Bot { server: first.server.clone(), ..Bot::new(Arc::new(Mutex::new(state))).unwrap() };
+        std::thread::scope(|both| {
+            both.spawn(|| steal_all(&mut first));
+            both.spawn(|| steal_all(&mut second));
+        });
+        let thefts: Vec<Instant> = thefts.try_iter().map(|(at, _)| at).collect();
+        let pauses: Vec<f64> = thefts.windows(2).map(|pair| (pair[1] - pair[0]).as_secs_f64()).collect();
+        assert!(pauses.len() == 5 && pauses.iter().all(|pause| *pause > 0.5), "the neighbor sees one theft at a time: {pauses:?}");
+        assert!(pauses.iter().sum::<f64>() < 4.5, "together they are twice as quick as one: {pauses:?}");
+        let stolen = [&first, &second].map(|bot| lock(&bot.state).stolen);
+        assert!(stolen.iter().all(|count| *count > 0), "both have their turn: {stolen:?}");
+        for slot in [94, 95] {
+            let _ = std::fs::remove_file(log_file(slot));
+        }
+    }
+
+    #[test]
+    fn a_farm_with_a_long_pause_does_not_slow_down_the_other_one() {
+        let (mut slow, _seen) = thief(96, 3, [40.0, 60.0], stole);
+        let (mut quick, _) = thief(97, 3, [1.0, 2.0], stole);
+        for state in [&slow.state, &quick.state] {
+            let mut state = lock(state);
+            state.neighbors[0].pid = "a96".into();
+            state.next_free = [("a96".to_owned(), Some(now() - 60.0))].into();
+        }
+        quick.server = slow.server.clone();
+        let wait = |bot: &Bot| bot.next_theft().unwrap().1 - bot.game_time();
+        slow.steal_on_time();
+        assert!(wait(&quick) <= 2.0, "as long as its own pause at most: {}", wait(&quick));
+        std::thread::sleep(Duration::from_secs_f64(wait(&quick).max(0.0)));
+        quick.steal_on_time();
+        assert!(lock(&quick.state).stolen > 0);
+        assert!(wait(&slow) > 30.0, "the other one keeps to its own pause");
+        for slot in [96, 97] {
+            let _ = std::fs::remove_file(log_file(slot));
+        }
+    }
+
+    #[test]
+    fn looks_after_the_farm_between_two_thefts() {
+        let (mut bot, thefts) = thief(91, 3, [40.0, 60.0], stole);
+        for done in 1..=3 {
+            let start = Instant::now();
+            bot.steal_on_time();
+            assert!(start.elapsed() < Duration::from_secs(5), "the farm has its turn now");
+            assert_eq!(thefts.try_iter().count(), 1, "one plot at a time");
+            if done < 3 {
+                let wait = bot.next_theft().expect("there is more to take").1 - bot.game_time();
+                assert!((35.0..=60.0).contains(&wait), "{wait}");
+                assert!(!bot.quiet_for(75.0), "no long trip starts meanwhile");
+            }
+            bot.steal_on_time();
+            assert_eq!(thefts.try_iter().count(), 0, "not before the pause is over");
+            bot.next_steal = 0.0;
+            turns().remove("a91");
+        }
+        assert!(bot.next_theft().is_none(), "nothing is left");
+        let _ = std::fs::remove_file(log_file(91));
+    }
+
+    #[test]
+    fn a_plot_where_the_dog_bit_waits_for_the_next_round() {
+        let bites = Mutex::new(1);
+        let (mut bot, thefts) = thief(92, 3, [1.0, 1.0], move |plot| {
+            let mut left = bites.lock().unwrap();
+            if plot == 0 && *left > 0 {
+                *left -= 1;
+                return json!({"ok": true, "msg": "被 甲 家的看门狗咬住，这次什么都没偷到", "events": [{"type": "caught"}]});
+            }
+            stole(plot)
+        });
+        let plots = |thefts: &Receiver<(Instant, u64)>| thefts.try_iter().map(|(_, plot)| plot).collect::<Vec<_>>();
+        steal_all(&mut bot);
+        assert_eq!(plots(&thefts), [0, 1, 2]);
+        let neighbor = lock(&bot.state).neighbors[0].clone();
+        let farm = bot.visit(&neighbor.pid).unwrap();
+        bot.steal_from(&neighbor, &farm).unwrap();
+        assert_eq!(plots(&thefts), [0], "it is still there");
+        let _ = std::fs::remove_file(log_file(92));
+    }
+
+    #[test]
+    fn leaves_a_neighbor_alone_after_the_second_refusal() {
+        let (mut bot, thefts) = thief(93, 5, [1.0, 1.0], |_| json!({"ok": false, "msg": "已经被偷过好几回了"}));
+        steal_all(&mut bot);
+        assert_eq!(thefts.try_iter().count(), 2);
+        let _ = std::fs::remove_file(log_file(93));
+    }
+
+    #[test]
+    fn any_two_numbers_are_a_pause_between_thefts() {
+        let all_in = |setting: [f64; 2], range: RangeInclusive<f64>| (0..200).all(|_| range.contains(&steal_pause(setting)));
+        assert!(all_in([4.0, 8.0], 4.0..=8.0));
+        assert!(all_in([5.0, 5.0], 5.0..=5.0));
+        assert!(all_in([9.0, 2.0], 2.0..=9.0), "somebody changed the file");
+        assert!(all_in([-3.0, 1e9], STEAL_PAUSE));
+        let mut some: Vec<f64> = (0..40).map(|_| (steal_pause([10.0, 20.0]), std::thread::sleep(Duration::from_millis(1))).0).collect();
+        some.sort_by(f64::total_cmp);
+        assert!(some[39] - some[0] > 4.0, "different each time: {some:?}");
+    }
+
+    #[test]
+    fn waits_until_the_protection_of_a_ripe_crop_ends() {
+        let plot = |ready: f64, steal: bool, why: &str| json!({"crop": "wheat", "ready_at": ready, "steal": steal, "why": why});
+        let ripe = "刚熟，主人还在赶来的路上";
+        assert_eq!(free_at(&plot(1000.0, false, "还没熟"), 900.0), Some(1000.0 + GUARD), "still growing");
+        assert_eq!(free_at(&plot(1000.0, false, ripe), 1500.0), Some(1000.0 + GUARD), "protected");
+        assert_eq!(free_at(&plot(1000.0, true, ""), 1000.5 + GUARD), Some(1000.0 + GUARD), "free since half a second");
+        assert_eq!(free_at(&plot(1000.0, true, ""), 1010.0 + GUARD), None, "can be taken now");
+        assert_eq!(free_at(&plot(1000.0, true, ""), 1100.0), None, "free earlier than usual, so it can be taken now");
+        assert_eq!(free_at(&plot(1000.0, false, ripe), 1010.0 + GUARD), Some(1010.0 + GUARD + LOOK_AGAIN), "protected for longer than usual");
+        assert_eq!(free_at(&plot(1000.0, false, ripe), 1000.0 + GUARD + WATCH_TIME), None, "the normal checks notice it later");
+        assert_eq!(free_at(&plot(1000.0, false, "这一茬你偷过了"), 1010.0 + GUARD), None, "stolen already");
+        assert_eq!(free_at(&json!({"crop": null, "ready_at": 1000.0}), 900.0), None, "empty plot");
+    }
+
+    #[test]
+    fn contest_casts_stop_when_the_fish_no_longer_sell() {
+        let casts = |contest: Value| contest_casts(&contest);
+        assert_eq!(casts(json!({"free_left": 220, "sell_left": 30})), 30);
+        assert_eq!(casts(json!({"free_left": 4, "sell_left": 30})), 4);
+        assert_eq!(casts(json!({"free_left": 190, "sell_left": 0})), 0, "these only score");
+        assert_eq!(casts(json!({"free_left": 9})), 9);
+        assert_eq!(casts(json!({})), 0);
+    }
+
+    #[test]
+    fn helps_only_plots_that_need_water_outdoors() {
+        let plot = |crop: Value, ripe: bool, help: Value| json!({"crop": crop, "ripe": ripe, "help_w": help, "fert_full": false});
+        let mut plots = vec![plot(json!("wheat"), false, Value::Null), plot(json!("wheat"), true, Value::Null), plot(Value::Null, false, Value::Null),
+            plot(json!("wheat"), false, json!("somebody")), plot(json!("wheat"), false, Value::Null), plot(json!("wheat"), false, Value::Null)];
+        plots[4]["fert_full"] = json!(true);
+        assert_eq!(thirsty_plots(&json!({"plots": plots}), 6), [0, 5]);
+        assert_eq!(thirsty_plots(&json!({"plots": plots}), 5), [0], "the last plot is in the greenhouse");
+        assert!(thirsty_plots(&json!({}), 6).is_empty());
+    }
+
+    #[test]
+    fn never_steals_from_listed_neighbors() {
+        let state = State::default();
+        lock(&state).config.never_steal.insert("friend".into());
+        let bot = Bot::new(state.clone()).unwrap();
+        let neighbor = |pid: &str| Neighbor { pid: pid.into(), stealable: 3, ..Default::default() };
+        assert!(!bot.may_steal(&neighbor("friend")));
+        assert!(bot.may_steal(&neighbor("other")));
+        lock(&state).config.never_steal.clear();
+        assert!(bot.may_steal(&neighbor("friend")));
+    }
+
+    #[test]
+    fn farms_have_their_own_files() {
+        assert_eq!(file_name("config", 0, ".json"), "config.json");
+        assert_eq!(file_name("config", 1, ".json"), "config-2.json");
+        assert_eq!(file_name("farm-helper", 2, ".log"), "farm-helper-3.log");
+        let used: Vec<usize> = (0..MAX_FARMS).collect();
+        assert_eq!(free_slot(&used), None);
+        // Which one is free depends on the files of earlier runs.
+        assert!(free_slot(&used[..2]).is_some_and(|slot| slot >= 2));
+    }
+
+    #[test]
+    fn reads_settings_saved_before_new_options_existed() {
+        let config: Config = serde_json::from_str(r#"{"fish": true, "crop": "tomato"}"#).unwrap();
+        assert!(config.fish && !config.land_big_fish && config.never_steal.is_empty());
+        assert_eq!(config.steal_pause, [4.0, 8.0]);
+    }
+}
