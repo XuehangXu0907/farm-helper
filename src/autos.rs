@@ -64,6 +64,7 @@ switches! {
     Mine mine "挖矿" "体力够 30 点就去，也炼锭、升级镐子";
     MineFood mine_food "下矿前吃面包" "吃多出来的，吃到当天的上限";
     Dive dive "自动潜水" "在后台打开网页真的去潜";
+    Treasure treasure "挖宝大赛" "整场都挖，期间不收菜不偷菜";
     Steal steal "偷菜" "菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷";
     SkipDogs skip_dogs "跳过有狗的农场" "";
     Help help "帮邻居浇水" "看邻居时顺手浇，用完每天的次数";

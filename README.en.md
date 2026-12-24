@@ -38,7 +38,7 @@ The game itself is only in Chinese, so the app translates the names of crops, an
 | Orders | Delivers as soon as everything is there, loads the ship, swaps orders that lose money or cannot be done. For the guild orders that a whole server fills together, it delivers in one go once there is enough for a share of the reward |
 | Trade | Sells what is left over, buys what orders are missing, sells to players who are looking for something, runs your stall |
 | Fishing | Fishes, lands big fish, joins the fishing contest (only the casts that are free and still pay) |
-| Mine & diving | Mines, smelts bars, upgrades the pickaxe, dives |
+| Mine & diving | Mines, smelts bars, upgrades the pickaxe, dives, joins the daily treasure contest |
 | Neighbors | Steals crops, helps with watering, makes friends, leaves poops at friends. You can tick people it must never steal from and set how many seconds it waits between two thefts |
 | Rewards & upgrades | Check-in, tasks, achievements, mailbox, museum, upgrades, heroes |
 | Money | Where gold comes from and where it goes, down to every single entry |
@@ -62,7 +62,7 @@ To start it in the tray together with Windows: press `Win + R`, enter `shell:sta
 They are on by default. The app looks for a new version one minute after its start and then every hour. It downloads the new version in the background, compares its checksum and checks that it runs. Then it switches when that does not disturb you:
 
 - the window is in the tray, or you have not touched the computer for 5 minutes;
-- no game or video fills the screen, and no fishing contest is on;
+- no game or video fills the screen, and no fishing or treasure contest is on;
 - every farm has finished what it was doing.
 
 Afterwards the window is where it was, with the same settings and logs. If a new version does not start, the old one comes back by itself.

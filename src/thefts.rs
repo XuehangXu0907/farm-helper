@@ -41,13 +41,15 @@ pub fn of_today(thefts: &[Theft], now: i64) -> &[Theft] {
     &thefts[thefts.partition_point(|t| t.day < today)..]
 }
 
-/// "今天", "昨天" or the date.
+/// "今天", "昨天", "明天" or the date.
 pub fn day_name(day: Day, now: i64) -> String {
     const DAY: i64 = 24 * 60 * 60;
     if day == local(now).0 {
         "今天".into()
     } else if day == local(now - DAY).0 {
         "昨天".into()
+    } else if day == local(now + DAY).0 {
+        "明天".into()
     } else {
         format!("{} 月 {} 日", day.1, day.2)
     }
@@ -86,6 +88,7 @@ mod tests {
         let now = 1_797_896_181;
         assert_eq!(day_name(local(now).0, now), "今天");
         assert_eq!(day_name(local(now - 24 * 3600).0, now), "昨天");
+        assert_eq!(day_name(local(now + 24 * 3600).0, now), "明天");
         let (_, month, day) = local(now - 5 * 24 * 3600).0;
         assert_eq!(day_name(local(now - 5 * 24 * 3600).0, now), format!("{month} 月 {day} 日"));
     }

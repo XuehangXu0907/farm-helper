@@ -58,6 +58,8 @@
 吃多出来的，吃到当天的上限 | only spare bread, up to the limit of the day | 남는 빵만 하루 한도까지
 自动潜水 | dive | 자동 잠수
 在后台打开网页真的去潜 | really dives on the farm page in the background | 백그라운드에서 농장 웹페이지를 열어 실제로 잠수
+挖宝大赛 | treasure contest | 보물찾기 대회
+整场都挖，期间不收菜不偷菜 | digs until it is over. No harvesting or stealing meanwhile | 끝날 때까지 파고, 그동안 수확과 서리는 안 함
 偷菜 | steal | 서리
 菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷 | for 15 minutes only the owner can take ripe crops. After that it waits a random 1 to 5 seconds | 익은 뒤 15분은 주인만 거둘 수 있음. 그 뒤 1~5초를 무작위로 기다렸다가 서리
 跳过有狗的农场 | skip farms with a dog | 개가 있는 농장 건너뛰기
@@ -149,6 +151,23 @@
 大赛 {#} 分 | contest: {} points | 대회 {}점
 第 {#} 名 | place {} | {}위
 还剩 {#} 竿 | {} cast(s) left | {}번 남음
+挖宝 | digging for treasure | 보물찾기
+这一场 | now | 이번 대회
+下一场 | next | 다음 대회
+上一场 | last | 지난 대회
+挖宝大赛马上开始 | the treasure contest is about to begin | 보물찾기 대회가 곧 시작됨
+挖宝大赛进行中 | treasure contest running | 보물찾기 대회 진행 중
+挖宝 {#} 分 | treasure: {} points | 보물 {}점
+还剩 {#} 分 {#} 秒 | {} min {} s left | {}분 {}초 남음
+挖了 {#} 下 | {} digs | {}번 팜
+开了 {#} 个宝箱 | opened {} chests | 보물 상자 {}개 엶
+大 {#} 个 | {} big | 큰 것 {}개
+中 {#} 个 | {} medium | 중간 것 {}개
+小 {#} 个 | {} small | 작은 것 {}개
+得 {#} 分 | {} points | {}점
+{#} 分 | {} points | {}점
+奖 {#} 金币 | {} gold as a prize | 상금 {}골드
+接着试 | trying again | 다시 시도함
 上次检查没做完 | the last check did not finish | 지난 확인을 끝내지 못함
 设置没有保存 | the settings were not saved | 설정을 저장하지 못함
 正在溜大鱼 | landing a big fish | 대어 끌어올리는 중

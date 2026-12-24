@@ -21,7 +21,7 @@ const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
 const EVERY_PAGE: [&str; 13] =
     ["总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "邻居", "奖励和升级", "收支", "设置"];
 /// Each switch with the setting that it must change.
-const SWITCHES: [(&str, &str); 41] = [
+const SWITCHES: [(&str, &str); 42] = [
     ("收获", "harvest"), ("播种", "plant"), ("浇水", "water"), ("施肥", "fertilize"), ("买肥料", "buy_fertilizer"),
     ("先种订单缺的菜", "plant_for_orders"), ("开新地", "buy_plots"), ("采集和打扫", "gather"), ("抓虫", "bugs"),
     ("照看动物", "tend_animals"), ("喂零食", "treats"), ("买动物、扩栏位", "buy_animals"), ("换更好的动物", "swap_animals"),
@@ -29,7 +29,7 @@ const SWITCHES: [(&str, &str); 41] = [
     ("交订单、装货船", "deliver_orders"), ("换掉差的订单", "skip_orders"), ("买订单缺的货", "market"), ("摆摊", "stall"),
     ("卖给求购的人", "sell_wanted"), ("交公会订单", "club"),
     ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("挖矿", "mine"),
-    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("偷菜", "steal"), ("跳过有狗的农场", "skip_dogs"), ("帮邻居浇水", "help"),
+    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"), ("偷菜", "steal"), ("跳过有狗的农场", "skip_dogs"), ("帮邻居浇水", "help"),
     ("自动加好友", "friends"), ("给好友拉屎", "poop"),
     ("领奖励", "claim_rewards"), ("凑每日任务的货", "tasks"), ("捐给博物馆", "donate"), ("买升级", "upgrade"),
     ("解锁英雄", "heroes"), ("去健身房", "gym"),
@@ -334,7 +334,7 @@ fn the_overview_shows_the_whole_farm() {
 #[test]
 fn every_part_of_the_farm_has_a_place_on_one_page() {
     let (game, catalog) = game();
-    let mut parts: Vec<&str> = crate::menu::sections(&game, &catalog, &wheat()).iter().map(|s| s.title).chain([THEFTS, BALANCE, EARNINGS, SPENDING, AMOUNTS]).collect();
+    let mut parts: Vec<&str> = crate::menu::sections(&game, &catalog, &wheat()).iter().map(|s| s.title).chain(["挖宝", THEFTS, BALANCE, EARNINGS, SPENDING, AMOUNTS]).collect();
     let mut shown: Vec<&str> = PAGES.iter().flat_map(|(_, sides)| sides.iter().copied().flatten()).map(|Part(title, _)| *title).collect();
     (parts.sort_unstable(), shown.sort_unstable());
     assert_eq!(shown, parts);
@@ -377,6 +377,37 @@ fn the_latest_activity_and_the_contest_are_on_every_page() {
             }
         }
     }
+}
+
+#[test]
+fn tells_when_the_next_treasure_contest_is_and_how_the_last_one_went() {
+    let (farm, _worker) = busy_farm(0, "甲");
+    let state = farm.0.clone();
+    lock(&state).contest.clear();
+    let mut window = Window::new(vec![farm], 1060.0);
+    window.click("矿洞和潜水");
+    assert!(window.shows("挖宝") && !window.shows("下一场"), "nothing is known about it yet");
+    let time = now() as i64;
+    for hours in [2, 23] {
+        let start = time + hours * 3600;
+        let ((day, clock), today) = (thefts::local(start), thefts::local(time).0);
+        lock(&state).treasure = json!({"start": start, "end": start + 600, "last": null});
+        assert!(window.shows(&format!("{} {clock}，10 分钟", if day == today { "今天" } else { "明天" })));
+        assert!(!window.shows("上一场"));
+    }
+    let last = |me: Value| json!({"start": time + 7200, "end": time + 7800, "last": {"start": time - 79_200, "me": me}});
+    lock(&state).treasure = last(json!({"rank": 2, "score": 1372, "chests": 287, "gold": 800}));
+    assert!(window.shows("第 2 名，1,372 分，奖 800 金币"));
+    lock(&state).treasure = last(json!({"rank": 14, "score": 96, "chests": 20, "gold": 0}));
+    assert!(window.shows("第 14 名，96 分"));
+
+    let standing = "挖宝 312 分，第 4 名，还剩 5 分 11 秒";
+    lock(&state).contest = standing.into();
+    let count = |window: &mut Window| window.texts().iter().filter(|(text, _)| text == standing).count();
+    assert!(window.shows("这一场") && !window.shows("下一场"));
+    assert_eq!(count(&mut window), 2, "it is also at the top of every page");
+    window.click("钓鱼");
+    assert_eq!(count(&mut window), 1, "it has nothing to do with fishing");
 }
 
 #[test]

@@ -67,6 +67,7 @@
 这块地帮不了 | cannot help with this plot | 이 밭은 도울 수 없음
 这一茬已经有人帮过了 | somebody already helped with this crop | 이번 작물은 이미 누가 도와줌
 今天申请得够多了，明天再来 | enough requests for today, try again tomorrow | 오늘은 신청을 충분히 했으니 내일 다시
+这家地上已经够多了，等主人扫一扫 | there are enough here already, wait until the owner sweeps | 여기는 이미 충분함, 주인이 치울 때까지 기다리기
 申请发给 {=} 了 | request sent to {} | {}에게 신청 보냄
 和 {=} 成了好友 | {} is a friend now | {}과/와 친구가 됨
 今天已经在这家拉过了 | there is one from you today already | 오늘 이 집에는 이미 쌈
@@ -102,6 +103,9 @@
 下一单 {#} 分钟后来 | the next one comes in {} min | 다음 주문은 {}분 후에 옴
 装好一箱{} | loaded a crate of {} | {} 한 상자 실음
 船长付了 {#} 金币 | the captain paid {} gold | 선장이 {}골드 지급
+货船装满开走了 | the ship was full and left | 화물선이 가득 차서 떠남
+船长多给了 {#} 金币 | the captain added {} gold | 선장이 {}골드를 더 줌
+今天的订单交满了，明天再来 | no more orders today, try again tomorrow | 오늘 주문은 다 냈으니 내일 다시
 交了 {#} 个{} | gave {2} ×{1} | {2} {1}개 납품함
 当场拿 {#} 金币 | got {} gold right away | 바로 {}골드 받음
 
@@ -118,6 +122,7 @@
 开了第 {#} 个栏位 | opened pen {} | {}번째 우리 추가함
 两只{}配上了 | {} pair mated | {} 두 마리 교배함
 {#} 小时后生 | young after {}h | {}시간 후 출산
+{}（用了一个金蛋，保证升一星）（花了 {#} 金币） | {} (with a golden egg, one more star for sure, for {} gold) | {}(황금알 사용, 별 하나 확실히 추가, {}골드 씀)
 {#}星公{}幼崽住进牧场了 | a young male {2} of {1} star(s) moved to the ranch | 별 {}개 새끼 {} 수컷이 목장에 들어옴
 {#}星母{}幼崽住进牧场了 | a young female {2} of {1} star(s) moved to the ranch | 별 {}개 새끼 {} 암컷이 목장에 들어옴
 能陪你 {#} 天 | stays for {} day(s) | {}일 동안 함께함

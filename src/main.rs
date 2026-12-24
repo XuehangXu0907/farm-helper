@@ -20,6 +20,7 @@ mod start;
 mod thefts;
 mod theme;
 mod tray;
+mod treasure;
 mod ui;
 mod update;
 mod window;

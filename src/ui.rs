@@ -69,7 +69,7 @@ const PAGES: [(&str, [&[Part]; 2]); 10] = {
         ("订单", [&[Part("订单", &[Orders, SkipOrders])], &[Part("货船和公会", &[Club])]]),
         ("买卖", [&[Part("仓库", &[Sell])], &[Part("求购和摆摊", &[Market, SellWanted, Stall]), Part("商店", &[])]]),
         ("钓鱼", [&[Part("钓鱼", &[Fish, LandBigFish, Contest])], &[Part("鱼饵", &[])]]),
-        ("矿洞和潜水", [&[Part("矿洞", &[Mine, MineFood])], &[Part("潜水", &[Dive])]]),
+        ("矿洞和潜水", [&[Part("矿洞", &[Mine, MineFood])], &[Part("潜水", &[Dive]), Part("挖宝", &[Treasure])]]),
         ("邻居", [&[Part(NEIGHBORS, &[Steal, SkipDogs, Help])], &[Part(menu::FRIENDS, &[Friends, Poop]), Part(THEFTS, &[])]]),
         ("奖励和升级", [&[Part("奖励", &[Rewards, Tasks, Donate])], &[Part("升级", &[Upgrade, Heroes, Gym])]]),
         ("收支", [&[Part(BALANCE, &[]), Part(EARNINGS, &[]), Part(SPENDING, &[])], &[Part(AMOUNTS, &[])]]),
@@ -420,15 +420,35 @@ fn facts(title: &str, shared: &Shared) -> Vec<Row> {
     match title {
         "钓鱼" => {
             let mut rows = vec![fact("今天", format!("还剩 {} 竿，启动后钓到 {} 条", shared.casts_left, shared.fish_caught))];
-            if !shared.contest.is_empty() {
+            if shared.contest.starts_with("大赛") {
                 rows.push(fact("大赛", shared.contest.clone()));
             }
             rows
         }
+        "挖宝" => treasure_facts(shared),
         "升级" if !shared.upgrades.is_empty() => vec![fact("现在", shared.upgrades.clone())],
         NEIGHBORS => vec![fact("启动后", format!("偷到 {} 个，被咬 {} 次", shared.stolen, shared.bitten))],
         _ => vec![],
     }
+}
+
+/// How the treasure contest goes or when the next one is, and how the last one went.
+fn treasure_facts(shared: &Shared) -> Vec<Row> {
+    let (contest, time) = (&shared.treasure, now() as i64);
+    let [start, end] = ["start", "end"].map(|key| menu::number(&contest[key]));
+    let mut rows = vec![];
+    if shared.contest.starts_with("挖宝") {
+        rows.push(fact("这一场", shared.contest.clone()));
+    } else if end > time {
+        let (day, clock) = thefts::local(start);
+        rows.push(fact("下一场", format!("{} {clock}，{}", thefts::day_name(day, time), minutes_text((end - start) / 60))));
+    }
+    let [rank, score, gold] = ["rank", "score", "gold"].map(|key| menu::number(&contest["last"]["me"][key]));
+    if rank > 0 {
+        let prize = if gold > 0 { format!("，奖 {} 金币", grouped(gold)) } else { String::new() };
+        rows.push(fact("上一场", format!("第 {rank} 名，{} 分{prize}", grouped(score))));
+    }
+    rows
 }
 
 /// How the gold per minute in the list of a part is counted.
