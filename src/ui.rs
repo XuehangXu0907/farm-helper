@@ -7,8 +7,9 @@ mod scene;
 mod tests;
 mod version;
 
-use crate::autos::Auto;
-use crate::bot::{self, lock, now, Shared, State};
+use crate::autos::{self, Auto};
+use crate::bot::{self, lock, now, Config, Shared, State};
+use crate::home;
 use crate::income;
 use crate::lang::{self, say, Language, APP};
 use crate::menu::{self, grouped, minutes_text, Fold, Request, Row};
@@ -70,7 +71,7 @@ const PAGES: [(&str, [&[Part]; 2]); 10] = {
         ("买卖", [&[Part("仓库", &[Sell])], &[Part("求购和摆摊", &[Market, SellWanted, Stall]), Part("商店", &[])]]),
         ("钓鱼", [&[Part("钓鱼", &[Fish, LandBigFish, Contest])], &[Part("鱼饵", &[])]]),
         ("矿洞和潜水", [&[Part("矿洞", &[Mine, MineFood])], &[Part("潜水", &[Dive]), Part("挖宝", &[Treasure])]]),
-        ("邻居", [&[Part(NEIGHBORS, &[Steal, SkipDogs, Help])], &[Part(menu::FRIENDS, &[Friends, Poop]), Part(THEFTS, &[])]]),
+        ("邻居", [&[Part(NEIGHBORS, &[Steal, Help])], &[Part(menu::FRIENDS, &[Friends, Poop]), Part(THEFTS, &[])]]),
         ("奖励和升级", [&[Part("奖励", &[Rewards, Tasks, Donate])], &[Part("升级", &[Upgrade, Heroes, Gym])]]),
         ("收支", [&[Part(BALANCE, &[]), Part(EARNINGS, &[]), Part(SPENDING, &[])], &[Part(AMOUNTS, &[])]]),
     ]
@@ -239,6 +240,7 @@ impl App {
         config.never_steal.clear();
         config.asked.clear();
         config.not_friends.clear();
+        config.chosen = None;
         let (state, wake) = bot::start(slot, Ok(config), Start::default().hello());
         self.farms.push(FarmView::new(state, wake));
         self.current = self.farms.len() - 1;
@@ -466,10 +468,28 @@ fn explanation(title: &str, shared: &Shared) -> Option<String> {
     })
 }
 
+/// The buttons that turn every switch. Returns true when one of them was pressed.
+fn all_at_once(ui: &mut Ui, config: &mut Config) -> bool {
+    ui.horizontal_wrapped(|ui| {
+        let mut pressed = |some: bool, label: &str| ui.add_enabled(some, Button::new(say(label))).clicked();
+        let on = pressed(Auto::ALL.iter().any(|auto| !auto.is_on(config)), "全部打开");
+        let off = pressed(Auto::ALL.iter().any(|auto| auto.is_on(config)), "全部关掉");
+        let back = autos::has_choice(config) && pressed(true, "恢复之前选的");
+        if on || off {
+            autos::turn_all(config, on);
+        } else if back {
+            autos::choose_again(config);
+        }
+        on || off || back
+    })
+    .inner
+}
+
 /// Every switch, grouped like the pages.
 fn all_switches(ui: &mut Ui, shared: &mut Shared) -> bool {
     let Shared { config, crops, level, .. } = shared;
-    let mut changed = false;
+    let mut changed = all_at_once(ui, config);
+    ui.add_space(12.0);
     columns(ui, 4, LEAST_SWITCHES, |columns| {
         for (page, parts) in PAGES.iter().filter(|(_, parts)| parts.iter().copied().flatten().any(|Part(_, autos)| !autos.is_empty())) {
             let shortest = columns.iter_mut().min_by(|a, b| a.min_rect().height().total_cmp(&b.min_rect().height()));
@@ -752,6 +772,11 @@ impl FarmView {
                     }
                 }
                 note(ui, "只从应用里移除，网页上的农场不变。");
+            }
+            heading(ui, "设置和日志");
+            note(ui, "农场链接、开关和日志都存在一个文件夹里，关机重启不影响。删了里面的文件，就要从头设置。");
+            if ui.button(say("打开文件夹")).clicked() {
+                let _ = home::show().spawn();
             }
             if let Err(error) = version::show(ui, updates) {
                 self.save_error = Some(error);

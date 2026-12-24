@@ -14,13 +14,13 @@ The farms and numbers in the picture are made up.
 
 You need 64-bit Windows 10 or 11.
 
-1. Download `FarmHelper.exe` and put it into a folder of its own. It keeps its settings and logs there.
+1. Download `FarmHelper.exe`. Any folder will do, and it can also stay in Downloads.
 2. Double-click it. It has no paid signing certificate, so Windows may stop it: click **More info**, then **Run anyway**. If Smart App Control is on, there is no **Run anyway**, and you cannot use this app.
 3. Open your farm in a browser, copy the link from the address bar, paste it into the app and click **Save link**.
 
 > **The farm link is the key to your farm.** Anyone who has it can play on your farm. Don't give it to others, and leave it out of problem reports.
 
-At first only harvesting, planting, watering, fertilizing and stealing are on. If you don't want to steal, turn it off on the page **Neighbors**. The rest is under **All switches**: turn on what you want to use.
+At first only harvesting, planting, watering, fertilizing and stealing are on. If you don't want to steal, turn it off on the page **Neighbors**. The rest is under **All switches**: turn on what you want to use, or click **Turn all on**. That includes the switches that spend gold and the one that sends friend requests in your name. After turning all of them on or off, **Back to my choice** brings back what you had picked before.
 
 ## Language
 
@@ -73,6 +73,10 @@ If you don't want to wait, click **Switch now** on the page **Settings**. You ca
 
 The app itself only talks to two places: the website of the game, and GitHub for updates. There are no statistics, and it collects nothing.
 
+Settings and logs are in `%LOCALAPPDATA%\FarmHelper`. To see them, click **Open the folder** on the page **Settings**. Restarting the computer or updating the app does not touch them. If you delete them, you have to paste your link and choose your switches again.
+
+Before 1.6.0, these files were next to the program. If it is in Downloads or on the desktop, they move by themselves after the update. If it has a folder of its own, they stay there.
+
 | File | Content |
 | --- | --- |
 | `config.json`, `config-2.json` … | The **link** of each farm, its switches, and whom it asked to be friends |
@@ -80,7 +84,7 @@ The app itself only talks to two places: the website of the game, and GitHub for
 | `language.json`, `window.json`, `update.json` | The language, the size of the window, whether updates are automatic |
 | `farm-helper-browser` … in the folder for temporary files | The data of Edge in the background, which also has the link of your farm |
 
-So don't pass on the whole folder. To share the app, send the download link above. If you don't need the app any more, quit it from the tray, then delete its folder, those in the folder for temporary files, and the shortcut that starts it with Windows. It writes nothing into the registry.
+So don't pass these files on. To share the app, send the download link above. If you don't need the app any more, quit it from the tray, then delete the program, the folder above, those in the folder for temporary files, and the shortcut that starts it with Windows. It writes nothing into the registry.
 
 ## Building it yourself
 

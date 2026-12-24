@@ -379,7 +379,7 @@ fn free_at(next_free: &HashMap<String, Option<f64>>, neighbor: &Neighbor) -> Opt
 /// The neighbor to steal from next, and when.
 pub fn next_theft(shared: &Shared) -> Option<(&Neighbor, f64)> {
     let config = &shared.config;
-    let allowed = |n: &&Neighbor| config.steal && !(config.skip_dogs && n.dog) && !config.never_steal.contains(&n.pid);
+    let allowed = |n: &&Neighbor| config.steal && !config.never_steal.contains(&n.pid);
     let next = shared.neighbors.iter().filter(allowed).filter_map(|n| Some((n, free_at(&shared.next_free, n)?)));
     next.min_by(|a, b| a.1.total_cmp(&b.1))
 }

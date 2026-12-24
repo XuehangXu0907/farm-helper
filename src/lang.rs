@@ -8,6 +8,7 @@
 //! is. A translation takes them in the same order, or by their place like `{2}`.
 
 use crate::bot;
+use crate::home;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -84,7 +85,7 @@ pub use chosen::{choose, language};
 
 /// Takes the language that was chosen before.
 pub fn start() {
-    let saved = std::fs::read_to_string(bot::beside_exe(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok());
+    let saved = std::fs::read_to_string(home::file(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok());
     choose(saved.unwrap_or_else(|| {
         let language = first(bot::was_used(), unsafe { GetUserDefaultUILanguage() });
         // From the second start on, the app was used before. Without the file it would speak Chinese then.
@@ -95,7 +96,7 @@ pub fn start() {
 
 pub fn save(language: Language) -> Result<(), String> {
     let text = serde_json::to_string(&language).map_err(|e| e.to_string())?;
-    std::fs::write(bot::beside_exe(FILE), text).map_err(|e| format!("{FILE}: {e}"))
+    home::save(FILE, &text)
 }
 
 /// The language for the first start: the one of Windows, unless the app was used before there was a choice.
@@ -563,13 +564,13 @@ mod tests {
     }
 
     /// Texts that are only looked for in the log or on the page of the game, or that get their other half before they are shown.
-    const NOT_SHOWN: [&str; 39] = [
+    const NOT_SHOWN: [&str; 41] = [
         "刚熟", "卖给", "卖给 ", "挖矿：{ate}从第 {first} 层挖到第 {} 层，{found}", "钓鱼：大鱼上钩了{hint}", " 金币", " 金", "先押 ", "退回 ",
         "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{}（得 {} 金币）{}", "卖了 ", " 拉上来了", "从 ", " 家偷了 ", " 个",
         "先给更赚的单", "今天的额度{limit}，{}恢复后交", "小", "一般", "赚头{small}，占 {:.0} 点额度只多赚 {gain:.0} 金币", "领奖励（",
         "全服交了 {}/{} 个，交满后发奖{share}", "买 {count} 份 ", "{}后{}", "再喂", "能收", "{}长大 {}/{}，{detail}", "{}在产房里", "放{}配 ",
         "买母的 ", "买公的 ", "训练 ", "一共偷成 {}。被咬和没偷到的不算", "挖宝大赛：第 {rank} 名{prize}",
-        "挖了 {} 下，开了 {opened} 个宝箱（大 {big} 个，中 {mid} 个，小 {small} 个），得 {} 分{rank}",
+        "挖了 {} 下，开了 {opened} 个宝箱（大 {big} 个，中 {mid} 个，小 {small} 个），得 {} 分{rank}", "下载", "桌面",
     ];
 
     #[test]

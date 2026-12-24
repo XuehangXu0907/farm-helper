@@ -4,7 +4,7 @@
 //! looks for friends elsewhere.
 
 use crate::bot::{Config, Neighbor};
-use crate::menu::{is_true, list, number, text, Request};
+use crate::menu::{list, number, text, Request};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -82,10 +82,9 @@ pub fn is_known(game: &Value, config: &Config, pid: &str) -> bool {
 }
 
 /// Whether the owner of this farm still plays and grows something worth stealing.
-pub fn is_worth_asking(farm: &Value, time: f64, config: &Config) -> bool {
+pub fn is_worth_asking(farm: &Value, time: f64) -> bool {
     let planted = list(&farm["plots"]).filter_map(|plot| plot["planted_at"].as_f64()).fold(0.0, f64::max);
-    let guarded = config.steal && config.skip_dogs && is_true(&farm["dog"]);
-    number(&farm["level"]) >= LEAST_LEVEL && time - planted < STILL_PLAYS && !guarded
+    number(&farm["level"]) >= LEAST_LEVEL && time - planted < STILL_PLAYS
 }
 
 #[cfg(test)]
@@ -142,19 +141,14 @@ mod tests {
 
     #[test]
     fn asks_only_who_still_plays_and_grows_something_good() {
-        let farm = |level: i64, hours: f64, dog: bool| {
+        let farm = |level: i64, hours: f64| {
             let plot = |hours: f64| json!({"crop": "wheat", "planted_at": NOW - hours * 3600.0});
-            json!({"level": level, "dog": dog, "plots": [plot(hours + 30.0), null, plot(hours), {"crop": null}]})
+            json!({"level": level, "dog": true, "plots": [plot(hours + 30.0), null, plot(hours), {"crop": null}]})
         };
-        let config = Config::default();
-        assert!(is_worth_asking(&farm(8, 0.5, true), NOW, &config) && is_worth_asking(&farm(20, 11.0, false), NOW, &config));
-        assert!(!is_worth_asking(&farm(7, 0.5, false), NOW, &config), "a beginner");
-        assert!(!is_worth_asking(&farm(20, 13.0, false), NOW, &config), "gone for half a day");
-        assert!(!is_worth_asking(&json!({"level": 20, "plots": []}), NOW, &config), "nothing grows there");
-        let careful = Config { skip_dogs: true, ..Default::default() };
-        assert!(is_worth_asking(&farm(9, 1.0, false), NOW, &careful));
-        assert!(!is_worth_asking(&farm(9, 1.0, true), NOW, &careful), "the app would not steal there");
-        assert!(is_worth_asking(&farm(9, 1.0, true), NOW, &Config { steal: false, ..careful }));
+        assert!(is_worth_asking(&farm(8, 0.5), NOW) && is_worth_asking(&farm(20, 11.0), NOW), "a dog does not matter");
+        assert!(!is_worth_asking(&farm(7, 0.5), NOW), "a beginner");
+        assert!(!is_worth_asking(&farm(20, 13.0), NOW), "gone for half a day");
+        assert!(!is_worth_asking(&json!({"level": 20, "plots": []}), NOW), "nothing grows there");
     }
 
     #[test]

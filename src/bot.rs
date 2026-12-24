@@ -6,6 +6,7 @@ use crate::income::{self, Count, Income};
 use crate::dive::{self, Find, Finds};
 use crate::eta;
 use crate::friends;
+use crate::home;
 use crate::land;
 use crate::menu::{self, Place, Request, Section};
 use crate::mine;
@@ -90,7 +91,6 @@ pub struct Config {
     pub steal: bool,
     /// The shortest and the longest pause between two thefts, in seconds.
     pub steal_pause: [f64; 2],
-    pub skip_dogs: bool,
     /// Neighbor ids whose crops are never taken.
     pub never_steal: BTreeSet<String>,
     pub fish: bool,
@@ -151,6 +151,8 @@ pub struct Config {
     pub breed: bool,
     pub bugs: bool,
     pub dive: bool,
+    /// The switches that were on before the player turned all of them at once.
+    pub chosen: Option<BTreeSet<String>>,
     /// The player has read that better animals are possible now.
     pub raptor_notice_read: bool,
     /// Grows wherever nothing else is needed, see `AUTO_CROP`.
@@ -168,7 +170,6 @@ impl Default for Config {
             buy_fertilizer: false,
             steal: true,
             steal_pause: [4.0, 8.0],
-            skip_dogs: false,
             never_steal: BTreeSet::new(),
             fish: false,
             land_big_fish: false,
@@ -207,6 +208,7 @@ impl Default for Config {
             breed: false,
             bugs: false,
             dive: false,
+            chosen: None,
             raptor_notice_read: false,
             crop: AUTO_CROP.into(),
         }
@@ -319,23 +321,22 @@ pub fn lock(state: &State) -> MutexGuard<'_, Shared> {
     state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// A file in the folder of the app.
-pub fn beside_exe(name: &str) -> PathBuf {
-    let exe = std::env::current_exe().unwrap_or_default();
-    exe.with_file_name(name)
-}
-
 /// The name of a farm's own file. The first farm keeps the plain name.
 fn file_name(base: &str, slot: usize, ending: &str) -> String {
     if slot == 0 { format!("{base}{ending}") } else { format!("{base}-{}{ending}", slot + 1) }
 }
 
+/// The names of the settings and of the log of a farm.
+pub fn file_names(slot: usize) -> [String; 2] {
+    [file_name("config", slot, ".json"), file_name("farm-helper", slot, ".log")]
+}
+
 fn config_file(slot: usize) -> PathBuf {
-    beside_exe(&file_name("config", slot, ".json"))
+    home::file(&file_names(slot)[0])
 }
 
 fn log_file(slot: usize) -> PathBuf {
-    beside_exe(&file_name("farm-helper", slot, ".log"))
+    home::file(&file_names(slot)[1])
 }
 
 /// The farms that were saved, or an empty first one.
@@ -369,16 +370,15 @@ fn read_config(text: &str) -> serde_json::Result<Config> {
 }
 
 pub fn load_config(slot: usize) -> Result<Config, String> {
-    let file = file_name("config", slot, ".json");
     match std::fs::read_to_string(config_file(slot)) {
-        Ok(text) => read_config(&text).map_err(|e| format!("{file}: {e}")),
+        Ok(text) => read_config(&text).map_err(|e| format!("{}: {e}", file_names(slot)[0])),
         Err(_) => Ok(Config::default()),
     }
 }
 
 pub fn save_config(slot: usize, config: &Config) -> Result<(), String> {
     let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
-    std::fs::write(config_file(slot), text).map_err(|e| format!("{}: {e}", file_name("config", slot, ".json")))
+    home::save(&file_names(slot)[0], &text)
 }
 
 /// Forgets the settings and the link of a farm. Its log stays.
@@ -1513,7 +1513,7 @@ impl Bot {
     fn hunt_treasure(&mut self, contest: &Value) -> Result<(), String> {
         let rules = lock(&self.state).catalog["dig"].clone();
         let mut hunt = Hunt::new(contest, &rules);
-        let mut trace = trace(&beside_exe(TRACE), lock(&self.state).slot, contest);
+        let mut trace = trace(&home::file(TRACE), lock(&self.state).slot, contest);
         // Each answer tells the time of the game a little differently, which must not bring two strikes closer together.
         let (time, began) = (self.game_time(), Instant::now());
         let clock = || time + began.elapsed().as_secs_f64();
@@ -1688,7 +1688,7 @@ impl Bot {
     fn may_steal(&self, neighbor: &Neighbor) -> bool {
         let shared = lock(&self.state);
         let config = &shared.config;
-        config.steal && !(config.skip_dogs && neighbor.dog) && !config.never_steal.contains(&neighbor.pid)
+        config.steal && !config.never_steal.contains(&neighbor.pid)
     }
 
     fn watch_neighbors(&mut self) -> Result<(), String> {
@@ -1745,7 +1745,7 @@ impl Bot {
             return Ok(());
         }
         let seen = self.api(&format!("/visit/{pid}"), None)?;
-        if !friends::is_worth_asking(&seen["neighbor"], self.game_time(), &config) {
+        if !friends::is_worth_asking(&seen["neighbor"], self.game_time()) {
             return Ok(());
         }
         pause(800, 1500);
@@ -2595,7 +2595,7 @@ mod tests {
 
     #[test]
     fn writes_a_contest_down_only_when_there_is_a_folder_for_it() {
-        let (folder, contest) = (beside_exe("trace-test"), json!({"start": 1_798_171_200.0}));
+        let (folder, contest) = (home::file("trace-test"), json!({"start": 1_798_171_200.0}));
         let _ = std::fs::remove_dir_all(&folder);
         assert!(trace(&folder, 1, &contest).is_none() && !folder.exists());
         std::fs::create_dir(&folder).unwrap();
@@ -2737,6 +2737,14 @@ mod tests {
         assert!(bot.may_steal(&neighbor("other")));
         lock(&state).config.never_steal.clear();
         assert!(bot.may_steal(&neighbor("friend")));
+    }
+
+    #[test]
+    fn a_dog_is_no_reason_to_pass_a_farm_by() {
+        // There was a switch for that. Settings that were saved with it still have it.
+        let config = read_config(r#"{"farm_url": "x", "steal": true, "skip_dogs": true}"#).unwrap();
+        let bot = Bot::new(Arc::new(Mutex::new(Shared { config, ..Default::default() }))).unwrap();
+        assert!(bot.may_steal(&Neighbor { pid: "guarded".into(), dog: true, stealable: 3, ..Default::default() }));
     }
 
     #[test]

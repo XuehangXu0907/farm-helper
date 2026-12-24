@@ -4,6 +4,7 @@
 //! the player does not notice it.
 
 use crate::bot;
+use crate::home;
 use crate::start::Start;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -182,6 +183,7 @@ impl Scout {
             };
             // The version before has ended by now.
             let _ = std::fs::remove_file(&beside(&self.exe)[1]);
+            home::settle();
             self.step(ask);
             wait = LOOK_EVERY;
         }
@@ -394,7 +396,7 @@ pub struct Updates {
 impl Updates {
     pub fn start(start: &Start) -> Self {
         let settings: Settings =
-            serde_json::from_str(&std::fs::read_to_string(bot::beside_exe(SETTINGS)).unwrap_or_default()).unwrap_or_default();
+            serde_json::from_str(&std::fs::read_to_string(home::file(SETTINGS)).unwrap_or_default()).unwrap_or_default();
         let stage = if start.failed.is_some() { Stage::Failed(start.hello()) } else { Stage::default() };
         let progress = Progress { auto: settings.auto, stage, hurry: false, refused: start.failed.clone() };
         let progress = Arc::new(Mutex::new(progress));
@@ -426,7 +428,7 @@ impl Updates {
             self.look();
         }
         let text = serde_json::to_string(&Settings { auto }).map_err(|e| e.to_string())?;
-        std::fs::write(bot::beside_exe(SETTINGS), text).map_err(|e| format!("{SETTINGS}: {e}"))
+        home::save(SETTINGS, &text)
     }
 
     pub fn look(&self) {

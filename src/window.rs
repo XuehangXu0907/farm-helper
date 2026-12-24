@@ -1,6 +1,6 @@
 //! Remembers how large the window was, so it opens like that again. After an update it also opens where it was.
 
-use crate::bot;
+use crate::home;
 use crate::start::{Place, Start};
 use eframe::egui::{Context, ViewportBuilder, ViewportCommand, ViewportInfo};
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ impl Default for Size {
 
 impl Size {
     pub fn load() -> Self {
-        Self::read(&std::fs::read_to_string(bot::beside_exe(FILE)).unwrap_or_default())
+        Self::read(&std::fs::read_to_string(home::file(FILE)).unwrap_or_default())
     }
 
     fn read(text: &str) -> Self {
@@ -34,7 +34,7 @@ impl Size {
     /// Without the file the window opens in its usual size, so a failure is not worth a message.
     fn save(self) {
         if let Ok(text) = serde_json::to_string(&self) {
-            let _ = std::fs::write(bot::beside_exe(FILE), text);
+            let _ = home::save(FILE, &text);
         }
     }
 

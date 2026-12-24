@@ -1,6 +1,7 @@
 //! The switches: everything the app can do on its own, with the setting and the words of each one.
 
 use crate::bot::Config;
+use std::collections::BTreeSet;
 
 macro_rules! switches {
     ($($auto:ident $setting:ident $name:literal $note:literal;)*) => {
@@ -11,6 +12,8 @@ macro_rules! switches {
         }
 
         impl Auto {
+            pub const ALL: &[Auto] = &[$(Auto::$auto,)*];
+
             pub fn is_on(self, config: &Config) -> bool {
                 match self {
                     $(Auto::$auto => config.$setting,)*
@@ -20,6 +23,12 @@ macro_rules! switches {
             pub fn setting(self, config: &mut Config) -> &mut bool {
                 match self {
                     $(Auto::$auto => &mut config.$setting,)*
+                }
+            }
+
+            fn key(self) -> &'static str {
+                match self {
+                    $(Auto::$auto => stringify!($setting),)*
                 }
             }
 
@@ -66,7 +75,6 @@ switches! {
     Dive dive "自动潜水" "在后台打开网页真的去潜";
     Treasure treasure "挖宝大赛" "整场都挖，期间不收菜不偷菜";
     Steal steal "偷菜" "菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷";
-    SkipDogs skip_dogs "跳过有狗的农场" "";
     Help help "帮邻居浇水" "看邻居时顺手浇，用完每天的次数";
     Friends friends "自动加好友" "有人申请就同意。每 10 分钟逛一家外面的农场，8 级以上还在玩的就发申请，3 天没回应就撤回。好友的菜也能偷";
     Poop poop "给好友拉屎" "看好友时顺手拉，每家每天一坨，用完每天的次数。对方扫掉能得肥料，你自己的其他农场优先";
@@ -85,7 +93,6 @@ impl Auto {
             Auto::BuyFertilizer => &[Auto::Fertilize],
             Auto::PlantForOrders => &[Auto::Plant],
             Auto::MineFood => &[Auto::Mine],
-            Auto::SkipDogs => &[Auto::Steal],
             Auto::LandBigFish => &[Auto::Fish, Auto::Contest],
             _ => &[],
         }
@@ -98,5 +105,59 @@ impl Auto {
     /// Whether the app does this now. Machines are also emptied to use them again.
     pub fn works(self, config: &Config) -> bool {
         self.is_on(config) || self == Auto::Crafts && config.make_goods
+    }
+}
+
+fn on(config: &Config) -> BTreeSet<String> {
+    Auto::ALL.iter().filter(|auto| auto.is_on(config)).map(|auto| auto.key().to_owned()).collect()
+}
+
+/// Turns every switch on or off, and keeps what the player had chosen.
+pub fn turn_all(config: &mut Config, all_on: bool) {
+    let before = on(config);
+    // Nobody chooses all or none of them one by one. That is what this did the last time.
+    if !before.is_empty() && before.len() < Auto::ALL.len() {
+        config.chosen = Some(before);
+    }
+    Auto::ALL.iter().for_each(|auto| *auto.setting(config) = all_on);
+}
+
+/// Whether the switches can go back to what the player chose.
+pub fn has_choice(config: &Config) -> bool {
+    config.chosen.as_ref().is_some_and(|chosen| *chosen != on(config))
+}
+
+pub fn choose_again(config: &mut Config) {
+    let Some(chosen) = config.chosen.take() else { return };
+    Auto::ALL.iter().for_each(|auto| *auto.setting(config) = chosen.contains(auto.key()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_choice_comes_back_after_every_switch_was_turned_at_once() {
+        let mut config = Config::default();
+        for auto in Auto::ALL {
+            *auto.setting(&mut config) = [Auto::Harvest, Auto::Club].contains(auto);
+        }
+        assert!(!has_choice(&config));
+        turn_all(&mut config, true);
+        assert_eq!((on(&config).len(), has_choice(&config)), (Auto::ALL.len(), true));
+        turn_all(&mut config, false);
+        assert_eq!((on(&config).len(), has_choice(&config)), (0, true));
+        // The computer may be switched off in between.
+        let mut config: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        choose_again(&mut config);
+        assert_eq!((on(&config), has_choice(&config)), (["club", "harvest"].map(str::to_owned).into(), false));
+
+        // What the player chose since then counts, not the choice from weeks ago.
+        turn_all(&mut config, true);
+        config.steal = false;
+        let latest = on(&config);
+        turn_all(&mut config, false);
+        choose_again(&mut config);
+        assert_eq!((on(&config).len(), on(&config)), (Auto::ALL.len() - 1, latest));
     }
 }

@@ -9,6 +9,7 @@ mod costs;
 mod dive;
 mod eta;
 mod friends;
+mod home;
 mod income;
 mod land;
 mod lang;
@@ -61,6 +62,7 @@ fn main() -> eframe::Result {
         return Ok(());
     };
 
+    home::find(start.took_over);
     lang::start();
     let updates = update::Updates::start(&start);
     let farms = bot::saved_farms().into_iter().map(|slot| bot::start(slot, bot::load_config(slot), start.hello())).collect();

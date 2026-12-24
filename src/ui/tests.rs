@@ -3,6 +3,7 @@
 use super::*;
 use crate::bot::{Config, Crop, Neighbor, Plot};
 use crate::costs;
+use crate::home;
 use crate::income;
 use crate::lang::Language;
 use crate::menu::Place;
@@ -21,7 +22,7 @@ const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
 const EVERY_PAGE: [&str; 13] =
     ["总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "邻居", "奖励和升级", "收支", "设置"];
 /// Each switch with the setting that it must change.
-const SWITCHES: [(&str, &str); 42] = [
+const SWITCHES: [(&str, &str); 41] = [
     ("收获", "harvest"), ("播种", "plant"), ("浇水", "water"), ("施肥", "fertilize"), ("买肥料", "buy_fertilizer"),
     ("先种订单缺的菜", "plant_for_orders"), ("开新地", "buy_plots"), ("采集和打扫", "gather"), ("抓虫", "bugs"),
     ("照看动物", "tend_animals"), ("喂零食", "treats"), ("买动物、扩栏位", "buy_animals"), ("换更好的动物", "swap_animals"),
@@ -29,7 +30,7 @@ const SWITCHES: [(&str, &str); 42] = [
     ("交订单、装货船", "deliver_orders"), ("换掉差的订单", "skip_orders"), ("买订单缺的货", "market"), ("摆摊", "stall"),
     ("卖给求购的人", "sell_wanted"), ("交公会订单", "club"),
     ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("挖矿", "mine"),
-    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"), ("偷菜", "steal"), ("跳过有狗的农场", "skip_dogs"), ("帮邻居浇水", "help"),
+    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"), ("偷菜", "steal"), ("帮邻居浇水", "help"),
     ("自动加好友", "friends"), ("给好友拉屎", "poop"),
     ("领奖励", "claim_rewards"), ("凑每日任务的货", "tasks"), ("捐给博物馆", "donate"), ("买升级", "upgrade"),
     ("解锁英雄", "heroes"), ("去健身房", "gym"),
@@ -239,6 +240,7 @@ fn busy_farm(slot: usize, name: &str) -> ((State, Sender<()>), Receiver<()>) {
     shared.level = 4;
     shared.gold = 300;
     shared.neighbors = vec![Neighbor { pid: "a".into(), label: "甲的农场 (一个名字特别特别长长到一行里怎么也放不下的邻居)".into(), level: 3, dog: true, ..Default::default() }];
+    shared.config.chosen = Some(["steal".to_owned()].into());
     shared.contest = "大赛 312 分，第 4 名，还剩 12 竿".into();
     let time = now();
     shared.next_free.insert("a".into(), Some(time + 770.0));
@@ -286,6 +288,42 @@ fn every_switch_changes_its_own_setting_and_all_are_on_one_page() {
         assert_eq!(changed, [setting], "{name}");
         assert_eq!(worker.try_recv(), Ok(()), "{name} takes effect at once");
     }
+}
+
+#[test]
+fn one_click_turns_every_switch_and_one_more_brings_the_choice_back() {
+    let (farm, worker) = busy_farm(0, "甲");
+    let state = farm.0.clone();
+    let on = || {
+        let config = serde_json::to_value(&lock(&state).config).unwrap();
+        SWITCHES.iter().map(|(_, setting)| *setting).filter(|setting| config[*setting] == true).collect::<Vec<_>>()
+    };
+    let chosen = on();
+    lock(&state).config.chosen = None;
+    assert!(!chosen.is_empty() && chosen.len() < SWITCHES.len());
+    let mut window = Window::new(vec![farm], 1060.0);
+    window.click("全部开关");
+    assert!(!window.shows("恢复之前选的"), "nothing was changed yet");
+    let found = window.texts();
+    let fields = found.iter().filter(|(text, _)| text == "菜地").map(|(_, place)| *place);
+    let heading = fields.max_by(|a, b| a.left().total_cmp(&b.left())).unwrap(); // The other one is the name of the page.
+    assert!(heading.top() - place(&found, "全部打开").bottom() > 20.0, "the buttons belong to all parts, not to the first one");
+    for (button, left) in [("全部打开", SWITCHES.len()), ("全部关掉", 0), ("恢复之前选的", chosen.len())] {
+        while worker.try_recv().is_ok() {}
+        window.click(button);
+        assert_eq!(on().len(), left, "{button}");
+        assert_eq!(worker.try_recv(), Ok(()), "{button} takes effect at once");
+    }
+    assert_eq!(on(), chosen);
+    assert!(!window.shows("恢复之前选的"));
+}
+
+#[test]
+fn the_player_finds_the_folder_with_the_settings() {
+    let (farm, _worker) = busy_farm(0, "甲");
+    let mut window = Window::new(vec![farm], 820.0);
+    window.click("设置");
+    assert!(window.shows("设置和日志") && window.shows("打开文件夹"));
 }
 
 #[test]
@@ -1069,7 +1107,7 @@ fn the_player_decides_about_new_versions() {
         let updates = &window.app.updates;
         (asked.try_iter().collect::<Vec<_>>(), updates.is_auto(), updates.in_a_hurry())
     };
-    let file = bot::beside_exe("update.json");
+    let file = home::file("update.json");
     let _ = std::fs::remove_file(&file);
     let new = || Release::of("99.0.0");
     assert_eq!(at(Stage::default(), true, "检查更新"), (vec![Ask::Look], true, false));
@@ -1127,7 +1165,7 @@ fn the_player_chooses_the_language() {
     assert!(window.shows("Settings") && window.shows("Overview") && window.shows("Farm link"));
     let title = |command: &egui::ViewportCommand| matches!(command, egui::ViewportCommand::Title(title) if title == "Farm Helper");
     assert!(window.commands.iter().any(title), "the title follows: {:?}", window.commands);
-    let file = bot::beside_exe("language.json");
+    let file = home::file("language.json");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "\"English\"", "the next start knows it");
     window.click("中文");
     assert!(window.shows("设置") && window.shows("总览"));

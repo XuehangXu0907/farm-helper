@@ -62,7 +62,6 @@
 整场都挖，期间不收菜不偷菜 | digs until it is over. No harvesting or stealing meanwhile | 끝날 때까지 파고, 그동안 수확과 서리는 안 함
 偷菜 | steal | 서리
 菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷 | for 15 minutes only the owner can take ripe crops. After that it waits a random 1 to 5 seconds | 익은 뒤 15분은 주인만 거둘 수 있음. 그 뒤 1~5초를 무작위로 기다렸다가 서리
-跳过有狗的农场 | skip farms with a dog | 개가 있는 농장 건너뛰기
 帮邻居浇水 | water for neighbors | 이웃 밭 물주기
 看邻居时顺手浇，用完每天的次数 | while it looks at their farms, as often as the day allows | 이웃을 둘러보는 김에 하루 횟수만큼
 自动加好友 | make friends | 자동 친구 추가
@@ -88,6 +87,9 @@
 每偷一块，等 | after each plot, wait | 한 칸 서리할 때마다
 到 | to | ~
 秒 | seconds | 초 쉼
+全部打开 | turn all on | 모두 켜기
+全部关掉 | turn all off | 모두 끄기
+恢复之前选的 | back to my choice | 이전 선택으로
 点一下输入，或者左右拖 | click to type, or drag left and right | 눌러서 입력하거나 좌우로 끌기
 
 # The pages and their parts
@@ -677,6 +679,10 @@ Edge 启动太慢 | Edge took too long to start | Edge가 너무 늦게 시작�
 再点一次，从应用里移除 | click again to remove it from the app | 한 번 더 누르면 앱에서 제거
 移除这个农场 | remove this farm | 이 농장 제거
 只从应用里移除，网页上的农场不变 | only from the app. The farm itself stays as it is | 앱에서만 제거됩니다. 농장 자체는 그대로입니다
+设置和日志 | settings and logs | 설정과 로그
+农场链接、开关和日志都存在一个文件夹里，关机重启不影响 | the farm link, the switches and the logs are kept in a folder, also when the computer restarts | 농장 링크, 스위치, 로그는 한 폴더에 저장되어 컴퓨터를 다시 켜도 그대로입니다
+删了里面的文件，就要从头设置 | if you delete the files in there, you have to set up everything again | 안에 있는 파일을 지우면 처음부터 다시 설정해야 합니다
+打开文件夹 | open the folder | 폴더 열기
 拿到这个链接的人都能操作你的农场，别发给别人 | anyone with this link can play your farm, so keep it to yourself | 이 링크가 있으면 누구나 농장을 조작할 수 있으니 남에게 보내지 마세요
 保存链接 | save link | 링크 저장
 这个农场已经加过了 | this farm is already here | 이미 추가한 농장입니다
