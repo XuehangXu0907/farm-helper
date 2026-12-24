@@ -1,8 +1,10 @@
 # 农场助手
 
+中文 · [English](README.en.md) · [한국어](README.ko.md)
+
 网页游戏「托子的小警察农场」的 Windows 挂机工具。粘贴你的农场链接，它就按你打开的开关收菜、播种、浇水、照看动物、交订单、钓鱼、下矿。关掉窗口它也继续跑，图标在任务栏右边的托盘里。
 
-**[下载最新版 FarmHelper.exe](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe)** · [所有版本和更新说明](https://github.com/XuehangXu0907/farm-helper/releases) · [反馈问题](https://github.com/XuehangXu0907/farm-helper/issues) · [English](#english)
+**[下载最新版 FarmHelper.exe](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe)** · [所有版本和更新说明](https://github.com/XuehangXu0907/farm-helper/releases) · [反馈问题](https://github.com/XuehangXu0907/farm-helper/issues)
 
 ![总览：菜地、动物和机器各剩多少时间，订单还缺什么，今天赚了多少](docs/overview.png)
 
@@ -19,6 +21,12 @@
 > **农场链接就是你农场的钥匙。** 拿到它的人都能操作你的农场，所以别发给别人，反馈问题时也别贴出来。
 
 第一次用，只开着收获、播种、浇水、施肥和偷菜。不想偷菜，就在「邻居」页关掉。其余的在「全部开关」里，想用哪个就打开哪个。
+
+## 语言
+
+界面有中文、英文和韩文。第一次打开时跟着 Windows 的语言走，其他语言就用英文，以后在「设置」页换。
+
+游戏本身只有中文，菜、动物、鱼和货物的名字由应用翻译，玩家的名字不翻译。游戏新出的东西，在应用出下一版以前可能还是中文。日志文件始终是中文。
 
 ## 它能做什么
 
@@ -69,7 +77,7 @@
 | --- | --- |
 | `config.json`、`config-2.json` … | 每个农场的**链接**、开关，还有加过谁 |
 | `farm-helper.log`、`farm-helper-2.log` … | 每个农场做过的事，里面有邻居的名字 |
-| `window.json`、`update.json` | 窗口大小、是否自动更新 |
+| `language.json`、`window.json`、`update.json` | 语言、窗口大小、是否自动更新 |
 | 临时文件夹里的 `farm-helper-browser`… | 后台 Edge 的资料，里面也有你的农场链接 |
 
 所以别把整个文件夹发给别人，要分享就发上面的下载地址。不用了，就先从托盘退出，再删掉这个文件夹、临时文件夹里的那几个，还有开机启动的快捷方式。它不写注册表。
@@ -84,6 +92,8 @@ cargo +1.88.0-x86_64-pc-windows-gnu test --release
 cargo +1.88.0-x86_64-pc-windows-gnu build --release
 ```
 
+代码里的文字都是中文，显示时才翻译。译文在 [`src/lang`](src/lang)，一行一条：中文、英文、韩文。哪条译错了，改那一行就行。
+
 发布新版：改 `Cargo.toml` 里的版本号并提交，再推一个写着更新说明的标签。标签的第一行是标题，空一行以后写说明：
 
 ```
@@ -92,14 +102,5 @@ git push origin main v1.0.1
 ```
 
 GitHub 会跑测试、打包并发布，装着旧版的电脑在一小时内就会收到。
-
-## English
-
-Farm Helper is a Windows tray app that looks after farms in the Chinese web game 托子的小警察农场. Paste the link of your farm and turn on what it should do: harvest, plant, water, tend animals, deliver orders, fish, mine, trade and more. The app itself is only in Chinese.
-
-- Download [FarmHelper.exe](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe) for 64-bit Windows 10 or 11 and put it into a folder of its own. It is not signed, so SmartScreen may ask: choose **More info**, then **Run anyway**.
-- Anyone who has your farm link can play on your farm. Keep it private, also in bug reports.
-- Updates install themselves when nobody is using the computer, after checking the SHA-256 value. If a new version does not start, the old one comes back. You can turn this off under 设置 (Settings).
-- The app only talks to the website of the game and to GitHub.
 
 [MIT License](LICENSE)

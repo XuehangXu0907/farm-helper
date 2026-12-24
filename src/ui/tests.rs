@@ -4,6 +4,7 @@ use super::*;
 use crate::bot::{Config, Crop, Neighbor, Plot};
 use crate::costs;
 use crate::income;
+use crate::lang::Language;
 use crate::menu::Place;
 use crate::theme;
 use crate::thefts::Theft;
@@ -14,6 +15,8 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 
 const WIDTHS: [f32; 4] = [820.0, 1060.0, 1450.0, 1900.0];
+/// The scale of the screen. Letters are a little wider at some of them.
+const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
 /// What the list on the left opens.
 const EVERY_PAGE: [&str; 13] =
     ["总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "邻居", "奖励和升级", "收支", "设置"];
@@ -36,16 +39,20 @@ struct Window {
     ctx: egui::Context,
     app: App,
     width: f32,
+    scale: f32,
+    /// What the window asked the system to do.
+    commands: Vec<egui::ViewportCommand>,
 }
 
 type Texts = Vec<(String, Rect)>;
+/// Stands behind a text that was cut off.
+const CUT: char = '✂';
 
 fn texts(shape: &Shape, found: &mut Texts) {
     match shape {
-        // Text that was cut off ends like it does on the screen.
         Shape::Text(text) => {
-            let cut = if text.galley.elided { "…" } else { "" };
-            found.push((format!("{}{cut}", text.galley.text()), text.visual_bounding_rect()));
+            let cut = if text.galley.elided { CUT.to_string() } else { String::new() };
+            found.push((text.galley.text().to_owned() + &cut, text.visual_bounding_rect()));
         }
         Shape::Vec(shapes) => shapes.iter().for_each(|s| texts(s, found)),
         _ => {}
@@ -63,16 +70,25 @@ fn tracks(shape: &Shape, found: &mut Vec<Rect>) {
 
 impl Window {
     fn new(farms: Vec<(State, Sender<()>)>, width: f32) -> Self {
-        let window = Self { ctx: egui::Context::default(), app: App::new(farms, Default::default(), Updates::at(Stage::default(), true).0, None, false), width };
+        let window = Self { ctx: egui::Context::default(), app: App::new(farms, Default::default(), Updates::at(Stage::default(), true).0, None, false), width, scale: 1.0, commands: vec![] };
         theme::apply(&window.ctx);
         window
     }
 
+    /// On a screen with another scale.
+    fn scaled(mut self, number: usize) -> Self {
+        self.scale = SCALES[number % SCALES.len()];
+        self
+    }
+
     fn draw(&mut self, events: Vec<Event>) -> egui::FullOutput {
         // High enough to show each page without scrolling.
-        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(self.width, 5000.0));
-        let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
-        self.ctx.run(input, |ctx| self.app.draw(ctx))
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(self.width, 12_000.0));
+        let mut input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.scale);
+        let mut output = self.ctx.run(input, |ctx| self.app.draw(ctx));
+        self.commands.extend(output.viewport_output.values_mut().flat_map(|viewport| std::mem::take(&mut viewport.commands)));
+        output
     }
 
     fn texts(&mut self) -> Texts {
@@ -133,7 +149,9 @@ impl Window {
 
     /// Opens the lists that are folded away.
     fn unfold(&mut self) {
-        let is_title = |text: &str| text.starts_with("现在做不了的") || text.starts_with("名单");
+        let without_numbers = |text: &str| text.replace(|c: char| c.is_ascii_digit(), "");
+        let titles = ["现在做不了的 1 项", "名单，1 人"].map(|title| without_numbers(&say(title)));
+        let is_title = |text: &str| titles.contains(&without_numbers(text));
         let lists = self.texts().iter().filter(|(text, _)| is_title(text)).count();
         for i in 0..lists {
             // Each open list moves the next one.
@@ -148,10 +166,11 @@ impl Window {
         }
     }
 
-    /// Nothing may lie on top of something else or leave the window.
+    /// Nothing may lie on top of something else or leave the window, and only long names may be cut off.
     fn check(&mut self, page: &str) {
         let (found, switches, width) = (self.texts(), self.switches(), self.width);
         for (i, (text, rect)) in found.iter().enumerate() {
+            assert!(!text.ends_with(CUT) || text.chars().count() > 10, "{text} is cut off on {page} at width {width}");
             assert!(rect.right() <= width + 0.5, "{text} leaves the window on {page} at width {width}");
             for (other, place) in &found[i + 1..] {
                 let shared = rect.intersect(*place);
@@ -199,16 +218,16 @@ fn game() -> (Value, Value) {
             "wants": [{"item": "egg", "n": 12, "price": 7, "got": 3}], "forage": {"spawns": [{"slot": 1, "kind": "forage", "item": "egg"}]},
             "mine": {"level": 5}, "dive": {"level": 5}, "ship": {"here": true, "leave_at": 9000.0, "bonus": 54, "crates": [{"item": "egg", "n": 40, "gold": 60}]},
             "orders": [{"slot": 0, "id": "a", "ready": true, "gold": 1437, "value": 9, "items": {"egg": 4, "honey_jelly": 12, "goose_down": 13}}]}});
-    let catalog = json!({"feed_price": 1, "perks": [{"id": "soil", "name": "沃土", "desc": "收成更多"}],
+    let catalog = json!({"feed_price": 1, "perks": [{"id": "soil", "name": "沃土", "desc": "每茬多收"}],
         "items": [{"id": "egg", "name": "鸡蛋", "today": 1}, {"id": "honey_jelly", "name": "蜜糖果冻", "today": 30}, {"id": "goose_down", "name": "鹅绒", "today": 1},
             {"id": "wheat", "name": "小麦", "today": 1}, {"id": "carrot", "name": "胡萝卜", "today": 1}],
         "crops": [{"id": "wheat", "name": "小麦", "level": 1, "minutes": 10, "yield": 2, "seed": 1}, {"id": "carrot", "name": "胡萝卜", "level": 1, "minutes": 30, "yield": 3, "seed": 2}],
         "recipes": [{"id": "honey_jelly", "name": "蜜糖果冻", "level": 3, "minutes": 40, "price": 30, "needs": {"egg": 2, "goose_down": 9}}],
-        "pets": [{"id": "cat", "name": "猫", "desc": "钓鱼时更容易上钩", "level": 3, "price": 200}],
-        "supplies": [{"id": "treat", "name": "零食", "price": 8, "pack": 5, "level": 3, "desc": "动物爱吃"},
+        "pets": [{"id": "cat", "name": "小猫", "desc": "钓到稀有、史诗、传说的机会多 4%", "level": 3, "price": 200}],
+        "supplies": [{"id": "treat", "name": "动物零食", "price": 8, "pack": 5, "level": 3, "desc": "喂给动物，好感涨得多，一只一天一次"},
             {"id": "compost", "name": "肥料", "price": 5, "pack": 5, "level": 1, "desc": "撒在长着的菜上，剩下的时间少三成，一茬撒一次"}],
-        "fishing": {"baits": [{"id": "crumbs", "name": "面包屑", "src": "bread", "need": 1, "makes": 5, "desc": "普通的饵"}], "bait_src": {"bread": "面包"}},
-        "animals": [{"id": "hen", "name": "鸡", "level": 1, "price": 5, "hours": 2, "product": "egg", "count": 1, "feed": 1}, {"id": "cow", "name": "牛", "level": 8, "price": 5, "hours": 2, "product": "egg", "count": 1, "feed": 1}]});
+        "fishing": {"baits": [{"id": "crumbs", "name": "面团饵", "src": "bread", "need": 1, "makes": 5, "desc": "钓不到垃圾，鱼更重更值钱"}], "bait_src": {"bread": "面包"}},
+        "animals": [{"id": "hen", "name": "鸡", "level": 1, "price": 5, "hours": 2, "product": "egg", "count": 1, "feed": 1}, {"id": "cow", "name": "奶牛", "level": 8, "price": 5, "hours": 2, "product": "egg", "count": 1, "feed": 1}]});
     (game, catalog)
 }
 
@@ -233,7 +252,7 @@ fn busy_farm(slot: usize, name: &str) -> ((State, Sender<()>), Receiver<()>) {
     let young = Place { young: true, ..place("hen", "鸡幼崽", None) };
     let long_name = place("golden_poro", "名字特别特别长的金色魄罗", Some(16_200.0));
     shared.pens = vec![place("hen", "鸡", Some(-5.0)), long_name, place("cow", "奶牛", None), young, Place::default()];
-    shared.machines = vec![place("jam", "果酱", Some(290.0)), place("cake", "草莓蛋糕", Some(5930.0)), place("bread", "面包", Some(-1.0)), Place::default()];
+    shared.machines = vec![place("jam", "草莓酱", Some(290.0)), place("cake", "草莓蛋糕", Some(5930.0)), place("bread", "面包", Some(-1.0)), Place::default()];
     shared.log.push_front(format!("{}|收获：收了 小麦 ×6", now() as i64));
     drop(shared);
     trade_today(&farm.0);
@@ -301,7 +320,7 @@ fn the_overview_shows_the_whole_farm() {
             let names: Vec<Rect> = found.iter().filter(|(t, _)| t == name).map(|(_, r)| *r).collect();
             found.iter().any(|(t, r)| t == time && names.iter().any(|n| n.y_range().contains(r.center().y) && n.right() < r.left()))
         };
-        for (name, time) in [("小麦", "熟了"), ("小麦", "1 小时"), ("鸡", "能收了"), ("奶牛", "还没喂"), ("鸡幼崽", "还小"), ("果酱", "5 分钟"), ("草莓蛋糕", "1 小时 39 分"), ("面包", "做好了")] {
+        for (name, time) in [("小麦", "熟了"), ("小麦", "1 小时"), ("鸡", "能收了"), ("奶牛", "还没喂"), ("鸡幼崽", "还小"), ("草莓酱", "5 分钟"), ("草莓蛋糕", "1 小时 39 分"), ("面包", "做好了")] {
             assert!(beside(name, time), "{name} {time} at width {width}: {found:?}");
         }
         for text in ["空地", "空栏位", "空着", "1,437 金币", "大赛 312 分，第 4 名，还剩 12 竿", "收支", "赚了 1,888 金币，花了 1,462 金币", "每分钟赚", INCOME, "订单额度", LIMIT] {
@@ -393,10 +412,21 @@ fn breaks_lines_where_a_reader_expects_it() {
     }
 }
 
-/// Looks at every page with saved states of real farms, what their logs say about gold, and every list open.
+/// Looks at every page with saved states of real farms, what their logs say about gold, and every list open. Lists all
+/// texts, to read them through and to find what is still Chinese in the other languages.
 #[test]
 #[ignore]
 fn real_farms_fit_into_every_window() {
+    std::thread::scope(|threads| {
+        for language in Language::ALL {
+            threads.spawn(move || real_farms_fit(language));
+        }
+    });
+}
+
+fn real_farms_fit(language: Language) {
+    lang::choose(language);
+    let mut said = std::collections::BTreeSet::new();
     for file in std::env::var("FARM_TEST_STATES").unwrap().split(',') {
         let game: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
         let (farm, _worker) = farm(0, "甲");
@@ -406,19 +436,21 @@ fn real_farms_fit_into_every_window() {
             entries.for_each(|(at, text)| trade(&farm.0, &[(at, text)]));
         }
         bot::Bot::new(farm.0.clone()).unwrap().apply(&game);
-        for width in (820..2600).step_by(110) {
-            let mut window = Window::new(vec![farm.clone()], width as f32);
+        for (number, width) in (820..2600).step_by(110).enumerate() {
+            let mut window = Window::new(vec![farm.clone()], width as f32).scaled(number);
             for page in EVERY_PAGE {
-                window.click(page);
+                window.click(&say(page));
                 window.unfold();
                 window.check(page);
                 for (text, lines) in window.paragraphs() {
                     let wrong = lines[1..].iter().find(|line| line.starts_with([' ', '，', '。', '、', '：', '；', '）']));
                     assert_eq!(wrong, None, "{text} on {page} at width {width}");
                 }
+                said.extend(window.texts().into_iter().map(|(text, _)| format!("{language:?} {page}: {}", text.replace('\n', "⏎"))));
             }
         }
     }
+    println!("{}", Vec::from_iter(said).join("\n"));
 }
 
 #[test]
@@ -439,16 +471,16 @@ fn opens_one_page_at_a_time_and_folds_what_is_not_possible() {
     let mut window = Window::new(vec![first, second], 1060.0);
     window.click("牧场");
     assert!(window.shows("买 10 份 10 金币") && window.shows("买 50 份 50 金币") && !window.shows("换一单"));
-    assert!(window.shows("买鸡") && !window.shows("买牛"));
+    assert!(window.shows("买鸡") && !window.shows("买奶牛"));
     window.unfold();
-    assert!(window.shows("买牛"));
+    assert!(window.shows("买奶牛"));
     let found = window.texts();
     let detail = |name: &str| {
         let row = found.iter().find(|(t, _)| t == name).unwrap().1;
         let beside = found.iter().map(|(_, r)| r).filter(|r| r.y_range().contains(row.center().y) && r.left() > row.right());
         beside.map(|r| r.left()).fold(f32::MAX, f32::min)
     };
-    assert_eq!(detail("买牛"), detail("饲料"), "both lists have the same columns");
+    assert_eq!(detail("买奶牛"), detail("饲料"), "both lists have the same columns");
 
     // The other farm opens at the same page.
     window.click("乙");
@@ -747,7 +779,7 @@ const TRADES: [&str; 11] = [
     "卖出（小麦）：卖了 12 样东西，得 12 金币",
     "播种：种下 8 块小麦（种子 8 金币）",
     "求购（鹅绒 ×2，每个 26 金币）：挂出去了：收 2 个鹅绒，一个 26 金币（先押 52 金币）",
-    "卖出（豆浆）：卖了 3 样东西，得 135 金币",
+    "卖出（奶茶）：卖了 3 样东西，得 135 金币",
     "卖给 另一个名字特别特别长长到一行里怎么也放不下的邻居（羊毛 ×1，到手 55 金币）：卖给 另一个名字特别特别长长到一行里怎么也放不下的邻居 1 个羊毛，到手 55 金币",
     "大鱼：深海鱼王 海怪巨鱿王 拉上来了 · 1,600 金 · 300 经验",
     "钓鱼：钓到普通的鲫鱼（0.41 kg），卖了 3 金币",
@@ -836,7 +868,7 @@ fn lists_every_amount_by_day_with_the_latest_first() {
         let found = window.page();
         // What is added up over the day comes first, so nobody misses the sales.
         let lines = [
-            ("卖出豆浆 ×3", "+135"), ("卖出小麦 ×32", "+32"), ("钓到的鱼 ×1", "+3"), ("种子（2 次）", "-15"),
+            ("卖出奶茶 ×3", "+135"), ("卖出小麦 ×32", "+32"), ("钓到的鱼 ×1", "+3"), ("种子（2 次）", "-15"),
             ("升到 9 级", "+63"), ("开了第 8 块地", "-1,335"), ("深海鱼王 海怪巨鱿王", "+1,600"), ("卖给 另一个名字", "+55"), ("买了 一个名字", "-112"),
             ("交了提莫的单子", "+121"), ("沃土升到 5 级", "-12,360"),
         ];
@@ -1050,4 +1082,153 @@ fn a_new_version_waits_until_every_farm_is_at_rest() {
     drop(second_worker);
     window.app.all_rest(true);
     assert!(window.app.all_rest(true));
+}
+
+#[test]
+fn the_player_chooses_the_language() {
+    let (farm, _worker) = busy_farm(0, "甲");
+    let mut window = Window::new(vec![farm], 1060.0);
+    window.click("设置");
+    window.click("한국어");
+    assert!(window.shows("설정") && window.shows("한눈에 보기") && window.shows("농장 링크") && !window.shows("设置"));
+    window.commands.clear();
+    window.click("English");
+    assert!(window.shows("Settings") && window.shows("Overview") && window.shows("Farm link"));
+    let title = |command: &egui::ViewportCommand| matches!(command, egui::ViewportCommand::Title(title) if title == "Farm Helper");
+    assert!(window.commands.iter().any(title), "the title follows: {:?}", window.commands);
+    let file = bot::beside_exe("language.json");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "\"English\"", "the next start knows it");
+    window.click("中文");
+    assert!(window.shows("设置") && window.shows("总览"));
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn the_language_can_be_chosen_before_there_is_a_farm() {
+    let (farm, _worker) = farm(0, "");
+    lock(&farm.0).config.farm_url.clear();
+    for language in Language::ALL {
+        lang::choose(language);
+        let mut window = Window::new(vec![(farm.0.clone(), farm.1.clone())], 820.0);
+        assert!(["中文", "English", "한국어"].iter().all(|name| window.shows(name)));
+        assert!(window.shows(&say("粘贴你的农场链接就能开始")));
+        window.check("粘贴你的农场链接就能开始");
+    }
+}
+
+/// Exchanges what is made up for these tests, and all names of players, for words that show at once what was not translated.
+fn foreign(text: &str) -> String {
+    const WORDS: [(&str, &str); 14] = [
+        ("一个名字特别特别长长到一行里怎么也放不下的陌生人", "Somebody with a name too long for a line"),
+        ("另一个名字特别特别长长到一行里怎么也放不下的邻居", "Another one with a name too long for it"),
+        ("一个名字特别特别长长到一行里怎么也放不下的邻居", "Neighbor with a name too long for a line"),
+        ("一座名字特别特别长长到一行里怎么也放不下的农场", "Farm with a name much too long for a line"),
+        ("名字特别特别长的金色魄罗", "金色魄罗"),
+        ("撒在长着的菜上，剩下的时间少三成，一茬撒一次", "撒在长着的菜上，剩下的时间少三成，最多省 3 小时，一茬撒一次"),
+        ("甲的农场", "Farm of Abe"), ("丙的农场", "Farm of Cat"), ("甲", "Abe"), ("乙", "Bob"), ("丙", "Cat"), ("丁", "Dan"), ("戊", "Eve"),
+        ("小满", "Fay"),
+    ];
+    WORDS.iter().fold(text.to_owned(), |text, (old, new)| text.replace(old, new))
+}
+
+/// The busy farm among foreigners. Whatever is still Chinese in its window was not translated.
+fn foreign_farm() -> ((State, Sender<()>), Receiver<()>) {
+    let (farm, worker) = busy_farm(0, "Abe");
+    let mut shared = lock(&farm.0);
+    let (game, catalog) = game();
+    let changed = |value: &Value| serde_json::from_str::<Value>(&foreign(&value.to_string())).unwrap();
+    shared.menu = crate::menu::sections(&changed(&game), &changed(&catalog), &wheat());
+    shared.neighbors[0].label = foreign(&shared.neighbors[0].label);
+    shared.pens.iter_mut().for_each(|pen| pen.name = foreign(&pen.name));
+    shared.costs.iter_mut().for_each(|cost| cost.what = foreign(&cost.what));
+    shared.incomes.iter_mut().for_each(|income| income.what = foreign(&income.what));
+    let time = now() as i64;
+    let stolen = ["偷菜：从 Fay 家偷了 3 个玉米", "偷菜：从 Neighbor with a name too long for a line 家偷了 1 个海克斯果"];
+    shared.thefts = [86_400 * 9, 0].iter().zip(stolen).map(|(ago, text)| Theft::read(time - ago, text).unwrap()).collect();
+    for text in stolen.iter().copied().chain(TRADES) {
+        shared.log.push_front(format!("{}|{}", time - 86_400, foreign(text)));
+    }
+    shared.config.swap_animals = false;
+    (shared.level, shared.stolen, shared.bitten, shared.upgrades) = (9, 12, 1, "沃土 11   丰收 6   牧草 0".into());
+    drop(shared);
+    (farm, worker)
+}
+
+#[test]
+fn everything_is_said_in_the_chosen_language() {
+    let is_chinese = |chr: char| ('\u{3000}'..='\u{9fff}').contains(&chr) || ('\u{ff00}'..='\u{ffef}').contains(&chr);
+    for language in [Language::English, Language::Korean] {
+        lang::choose(language);
+        for (number, width) in (820..=1900).step_by(60).enumerate() {
+            let (farm, _worker) = foreign_farm();
+            for status in ["运行中", "正在偷菜…", "出错：收获：农场暂时连不上，过一会儿再试"] {
+                lock(&farm.0).status = status.into();
+                lock(&farm.0).big_fish = status == "运行中";
+                let mut window = Window::new(vec![farm.clone()], width as f32).scaled(number);
+                // Everything on the pages is the same in the other states.
+                for page in EVERY_PAGE.iter().take(if status == "运行中" { EVERY_PAGE.len() } else { 1 }) {
+                    window.click(&say(page));
+                    window.unfold();
+                    window.check(page);
+                    let left = window.texts().into_iter().find(|(text, _)| text.contains(is_chinese) && text != "中文");
+                    assert_eq!(left, None, "{language:?} on {page} at width {width}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn names_of_players_stay_as_they_are() {
+    lang::choose(Language::English);
+    let (farm, _worker) = busy_farm(0, "面包");
+    let (game, catalog) = game();
+    let game: Value = serde_json::from_str(&game.to_string().replace("甲的农场", "胡萝卜").replace("乙", "蓝莓").replace("丁", "西瓜")).unwrap();
+    lock(&farm.0).menu = crate::menu::sections(&game, &catalog, &wheat());
+    lock(&farm.0).neighbors[0].label = "胡萝卜".into();
+    lock(&farm.0).thefts = vec![Theft::read(now() as i64, "偷菜：从 玉米 家偷了 2 个玉米").unwrap()];
+    let mut window = Window::new(vec![farm], 1900.0);
+    assert!(window.shows("面包"), "the own farm");
+    window.click("Neighbors");
+    window.unfold();
+    assert!(window.shows("胡萝卜") && window.shows("西瓜") && window.shows("玉米") && window.shows("Corn ×2"));
+    window.click("Trade");
+    window.unfold();
+    assert!(window.shows("蓝莓"));
+}
+
+#[test]
+fn the_words_around_a_field_are_one_sentence() {
+    lang::choose(Language::English);
+    let (farm, _worker) = busy_farm(0, "Abe");
+    let mut window = Window::new(vec![farm], 1060.0);
+    window.click("Neighbors");
+    assert!(window.shows("After each plot, wait") && window.shows("to") && window.shows("seconds"), "{:?}", window.texts());
+}
+
+#[test]
+fn a_long_name_gets_smaller_before_it_is_cut_off() {
+    lang::choose(Language::English);
+    let (farm, _worker) = busy_farm(0, "Abe");
+    lock(&farm.0).machines[0].ready_at = Some(now() + 8_400.0);
+    for width in (820..=1900).step_by(20) {
+        let mut window = Window::new(vec![farm.clone()], width as f32);
+        assert!(window.shows("2h 20m") && window.shows("Strawberry jam"), "at width {width}: {:?}", window.texts());
+    }
+}
+
+#[test]
+fn the_fonts_have_every_character() {
+    let tables = [include_str!("../lang/app.txt"), include_str!("../lang/game.txt"), include_str!("../lang/names.txt")];
+    for (column, language) in Language::ALL.into_iter().enumerate() {
+        lang::choose(language);
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let _ = ctx.run(Default::default(), |_| {});
+        let words = tables.iter().flat_map(|table| table.lines()).filter_map(|line| line.split(" | ").nth(column));
+        let words: Vec<&str> = words.chain(["中文 English 한국어", "甲的农场 0123456789"]).collect();
+        for font in [regular(BODY), bold(BODY)] {
+            ctx.fonts(|fonts| words.iter().for_each(|text| assert!(fonts.has_glyphs(&font, text), "{language:?}: {text}")));
+        }
+    }
 }

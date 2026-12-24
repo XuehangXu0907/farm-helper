@@ -4,6 +4,7 @@ use super::parts::{lines, note};
 use crate::bot::{now, Shared};
 use crate::costs::{self, Cost, Line};
 use crate::income::{self, Income};
+use crate::lang::say;
 use crate::menu::grouped;
 use crate::thefts::{self, Day};
 use crate::theme::{bold, *};
@@ -31,7 +32,7 @@ pub fn balance(ui: &mut Ui, shared: &Shared) {
     let invested = kinds.iter().find(|line| line.name == costs::INVESTED).and_then(|line| line.today).unwrap_or(0);
     if invested > 0 {
         let usual = grouped(left.today.unwrap_or(0) + invested);
-        note(ui, format!("今天有 {} 花在升级、开地这些一次性的上面。不算它们，今天净赚 {usual}。", grouped(invested)));
+        note(ui, &format!("今天有 {} 花在升级、开地这些一次性的上面。不算它们，今天净赚 {usual}。", grouped(invested)));
     }
     if left.total < 0 {
         note(ui, "一共花的比赚的多，是因为金币也能从农场外面来。");
@@ -74,7 +75,7 @@ fn has(table: &[Line], name: &str) -> bool {
 
 /// A line for each kind, with its gold of today and in all.
 fn table(ui: &mut Ui, table: &[Line]) {
-    let head = |text: &str| RichText::new(text).size(SMALL).color(MUTED);
+    let head = |text: &str| RichText::new(say(text)).size(SMALL).color(MUTED);
     lines(ui, &[()], |(), width| {
         (SURFACE, vec![(head(""), width - 2.0 * AMOUNT, Align::Min), (head("今天"), AMOUNT, Align::Max), (head("一共"), AMOUNT, Align::Max)])
     });
@@ -88,7 +89,7 @@ fn table(ui: &mut Ui, table: &[Line]) {
         let indent = if line.sum { 0.0 } else { 16.0 };
         let cells = vec![
             (RichText::new(""), indent, Align::Min),
-            (words(line.name.into()), width - 2.0 * AMOUNT - indent, Align::Min),
+            (words(say(line.name)), width - 2.0 * AMOUNT - indent, Align::Min),
             (today, AMOUNT, Align::Max),
             (words(grouped(line.total)), AMOUNT, Align::Max),
         ];
@@ -139,7 +140,7 @@ pub fn amounts(ui: &mut Ui, shared: &Shared, shown: &mut Shown) {
     }
     ui.horizontal(|ui| {
         for (choice, name) in [(Shown::All, "全部"), (Shown::Earned, "只看赚的"), (Shown::Spent, "只看花的")] {
-            if ui.add(Button::new(name).selected(*shown == choice)).clicked() {
+            if ui.add(Button::new(say(name)).selected(*shown == choice)).clicked() {
                 *shown = choice;
             }
         }
@@ -165,8 +166,8 @@ pub fn amounts(ui: &mut Ui, shared: &Shared, shown: &mut Shown) {
     lines(ui, &rows, |row, width| match row {
         Row::Day(day, words, gold) => {
             let cells = vec![
-                (RichText::new(day).font(bold(BODY)), DAY, Align::Min),
-                (RichText::new(words).size(SMALL).color(MUTED), width - DAY - AMOUNT, Align::Min),
+                (RichText::new(say(day)).font(bold(BODY)), DAY, Align::Min),
+                (RichText::new(say(words)).size(SMALL).color(MUTED), width - DAY - AMOUNT, Align::Min),
                 (RichText::new(signed(*gold)).font(bold(BODY)), AMOUNT, Align::Max),
             ];
             (SURFACE, cells)
@@ -179,8 +180,8 @@ pub fn amounts(ui: &mut Ui, shared: &Shared, shown: &mut Shown) {
             };
             let time = if amount.added.is_some() { "合计" } else { amount.time };
             let cells = vec![
-                (RichText::new(time).color(MUTED), CLOCK, Align::Min),
-                (RichText::new(what), width - CLOCK - AMOUNT, Align::Min),
+                (RichText::new(say(time)).color(MUTED), CLOCK, Align::Min),
+                (RichText::new(say(&what)), width - CLOCK - AMOUNT, Align::Min),
                 (RichText::new(signed(amount.gold)).color(if amount.gold > 0 { LEAF } else { INK }), AMOUNT, Align::Max),
             ];
             (if *shaded { SHADE } else { SURFACE }, cells)

@@ -92,7 +92,7 @@ pub fn add(incomes: &mut Vec<Income>, at: i64, text: &str) {
             _ => None,
         };
         let Some((group, (start, gold))) = group.zip(amount(part)) else { continue };
-        let words = part[..start].split(['，', '：', '（']).next().unwrap_or_default().trim();
+        let words = part[..start].split(['，', '：', '（']).next().unwrap_or_default().trim_end_matches('、').trim();
         let (what, small, count) = match action {
             _ if i > 0 => (words.to_owned(), false, 1),
             "卖出" => {
@@ -228,6 +228,7 @@ mod tests {
             ("领奖励（英雄）：集齐 5 个英雄：200 金币，万能碎片 +3", "奖励", "集齐 5 个英雄", 200, 1),
             ("领奖励（签到）：签到第 5 天，拿到 121 金币，万能碎片 +1", "奖励", "签到第 5 天", 121, 1),
             ("领奖励（宠物礼物）：柯基叼回来 16 金币", "奖励", "柯基叼回来", 16, 1),
+            ("领奖励（宠物礼物）：柯基叼回来 金鱼饵 ×2、26 金币", "奖励", "柯基叼回来 金鱼饵 ×2", 26, 1),
             ("领奖励（春天的虫）：春天的虫集齐了，博物馆送你 60 金币", "奖励", "春天的虫集齐了", 60, 1),
             ("领奖励（信箱）：领到了（得 120 金币）", "奖励", "信箱", 120, 1),
             ("钓鱼：钓到普通的鲫鱼（0.41 kg），卖了 3 金币", "钓鱼", "钓到的鱼", 3, 1),

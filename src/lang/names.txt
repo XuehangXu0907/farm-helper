@@ -1,0 +1,676 @@
+# Crops
+小麦 | wheat | 밀
+胡萝卜 | carrot | 당근
+土豆 | potato | 감자
+番茄 | tomato | 토마토
+玉米 | corn | 옥수수
+白菜 | cabbage | 배추
+草莓 | strawberry | 딸기
+辣椒 | chili | 고추
+南瓜 | pumpkin | 호박
+茄子 | eggplant | 가지
+蓝莓 | blueberry | 블루베리
+西瓜 | watermelon | 수박
+向日葵 | sunflower | 해바라기
+蘑菇 | mushroom | 버섯
+葡萄 | grape | 포도
+棉花 | cotton | 목화
+海克斯果 | hexfruit | 마법공학 열매
+樱桃 | cherry | 체리
+火龙果 | dragon fruit | 용과
+雪莲 | snow lotus | 설련화
+啤酒花 | hops | 홉
+毒蘑菇 | poison mushroom | 독버섯
+暮光星莓 | twilight starberry | 황혼 별딸기
+梦境花 | dream flower | 꿈꽃
+蜜糖果 | honeyfruit | 꿀열매
+爆炸球果 | blast cone | 솔방울탄
+灵视花 | scryer's bloom | 수정초
+荆棘玫瑰 | thorn rose | 가시장미
+灵魂莲华 | spirit lotus | 영혼의 연꽃
+水稻 | rice | 벼
+洋葱 | onion | 양파
+白萝卜 | radish | 무
+豌豆 | pea | 완두콩
+大蒜 | garlic | 마늘
+黄瓜 | cucumber | 오이
+花生 | peanut | 땅콩
+红薯 | sweet potato | 고구마
+黄豆 | soybean | 콩
+茶叶 | tea leaves | 찻잎
+菠萝 | pineapple | 파인애플
+薰衣草 | lavender | 라벤더
+咖啡豆 | coffee beans | 커피콩
+桃子 | peach | 복숭아
+猕猴桃 | kiwi | 키위
+可可 | cocoa | 카카오
+香草 | vanilla | 바닐라
+人参 | ginseng | 인삼
+藏红花 | saffron | 사프란
+
+# Animals
+鸡 | chicken | 닭
+兔子 | rabbit | 토끼
+绵羊 | sheep | 양
+奶牛 | cow | 젖소
+猪 | pig | 돼지
+山羊 | goat | 염소
+蜜蜂 | bee | 꿀벌
+魄罗 | poro | 포로
+羊驼 | alpaca | 알파카
+鸵鸟 | ostrich | 타조
+牦牛 | yak | 야크
+锋喙鸟 | raptor | 칼날부리
+魔沼蛙 | gromp | 심술두꺼비
+石甲虫 | krug | 돌거북
+暗影狼 | murk wolf | 어스름 늑대
+蓝色哨兵 | blue sentinel | 푸른 파수꾼
+红色荆棘背 | red brambleback | 붉은 덩굴정령
+蚯蚓 | earthworm | 지렁이
+鸭子 | duck | 오리
+鹌鹑 | quail | 메추라기
+蚕宝宝 | silkworm | 누에
+鸽子 | pigeon | 비둘기
+大鹅 | goose | 거위
+火鸡 | turkey | 칠면조
+松鼠 | squirrel | 다람쥐
+驴 | donkey | 당나귀
+萤火虫 | firefly | 반딧불이
+水牛 | water buffalo | 물소
+马 | horse | 말
+水獭 | otter | 수달
+梅花鹿 | sika deer | 꽃사슴
+猫头鹰 | owl | 부엉이
+水豚 | capybara | 카피바라
+孔雀 | peacock | 공작
+骆驼 | camel | 낙타
+斯嘎尔 | Skaarl | 스칼
+天鹅 | swan | 백조
+火烈鸟 | flamingo | 플라밍고
+河蚌 | mussel | 말조개
+驯鹿 | reindeer | 순록
+雪人 | yeti | 예티
+企鹅 | penguin | 펭귄
+熊猫 | panda | 판다
+峡谷先锋 | Rift Herald | 협곡의 전령
+炼狱幼龙 | young infernal drake | 어린 화염 드래곤
+海洋幼龙 | young ocean drake | 어린 바다 드래곤
+云端幼龙 | young cloud drake | 어린 바람 드래곤
+金色魄罗 | golden poro | 황금 포로
+
+# What animals give
+鸡蛋 | egg | 달걀
+兔毛 | rabbit fur | 토끼털
+羊毛 | wool | 양털
+牛奶 | milk | 우유
+松露 | truffle | 송로버섯
+羊奶 | goat milk | 염소젖
+蜂蜜 | honey | 꿀
+魄罗毛球 | poro furball | 포로 털뭉치
+羊驼毛 | alpaca wool | 알파카 털
+鸵鸟蛋 | ostrich egg | 타조알
+牦牛奶 | yak milk | 야크젖
+锋喙鸟蛋 | raptor egg | 칼날부리 알
+魔沼蛙露 | gromp dew | 심술두꺼비 이슬
+石甲虫晶核 | krug core | 돌거북 핵
+暗影狼毛 | murk wolf fur | 어스름 늑대 털
+蓝色符文石 | blue rune stone | 푸른 룬석
+赤红余烬 | red ember | 붉은 잿불
+蚯蚓肥土 | worm soil | 지렁이 흙
+鸭蛋 | duck egg | 오리알
+鹌鹑蛋 | quail egg | 메추리알
+蚕丝 | silk | 명주실
+鸽子蛋 | pigeon egg | 비둘기알
+鹅绒 | goose down | 거위 솜털
+火鸡羽毛 | turkey feather | 칠면조 깃털
+松子 | pine nut | 잣
+驴奶 | donkey milk | 당나귀젖
+萤光粉 | glow dust | 반딧불 가루
+水牛奶 | buffalo milk | 물소젖
+马鬃 | horsehair | 말총
+河贝 | river clam | 민물조개
+鹿角 | antler | 사슴뿔
+猫头鹰羽 | owl feather | 부엉이 깃털
+柚子 | yuzu | 유자
+孔雀翎 | peacock feather | 공작 깃털
+骆驼奶 | camel milk | 낙타젖
+蜥蜴蛋 | lizard egg | 도마뱀알
+天鹅绒 | swan down | 백조 솜털
+粉色羽毛 | pink feather | 분홍 깃털
+珍珠 | pearl | 진주
+驯鹿奶 | reindeer milk | 순록젖
+雪人冰沙 | yeti snow cone | 예티 빙수
+企鹅蛋 | penguin egg | 펭귄알
+竹笋 | bamboo shoot | 죽순
+先锋之眼 | eye of the Herald | 전령의 눈
+炼狱龙鳞 | infernal scale | 화염 드래곤 비늘
+海洋龙鳞 | ocean scale | 바다 드래곤 비늘
+云端龙鳞 | cloud scale | 바람 드래곤 비늘
+金魄罗毛球 | golden poro furball | 황금 포로 털뭉치
+金蛋 | golden egg | 황금알
+彩虹毛线 | rainbow yarn | 무지개 털실
+星光奶 | starlight milk | 별빛 우유
+魔法结晶 | magic crystal | 마법 결정
+
+# What machines make
+面包 | bread | 빵
+番茄酱 | ketchup | 케첩
+爆米花 | popcorn | 팝콘
+草莓酱 | strawberry jam | 딸기잼
+奶酪 | cheese | 치즈
+草莓蛋糕 | strawberry cake | 딸기 케이크
+毛衣 | sweater | 스웨터
+南瓜派 | pumpkin pie | 호박파이
+西瓜汁 | watermelon juice | 수박 주스
+松露油 | truffle oil | 송로버섯 기름
+葡萄酒 | wine | 포도주
+魄罗零食 | poro snack | 포로 간식
+海克斯茶 | hextech tea | 마법공학 차
+薯条 | fries | 감자튀김
+蜂蜜蛋糕 | honey cake | 꿀 케이크
+棉布 | cotton cloth | 면포
+麦酒 | ale | 에일
+蘑菇汤 | mushroom soup | 버섯 수프
+鸟蛋饼 | omelet | 오믈렛
+星莓糖 | starberry candy | 별딸기 사탕
+梦境花茶 | dream flower tea | 꿈꽃차
+蜜糖果冻 | honeyfruit jelly | 꿀열매 젤리
+狼毛斗篷 | wolf fur cloak | 늑대털 망토
+符文药水 | rune potion | 룬 물약
+绿茶 | green tea | 녹차
+茶叶蛋 | tea egg | 찻잎 달걀
+奶茶 | milk tea | 밀크티
+薰衣草茶 | lavender tea | 라벤더차
+拿铁 | latte | 라테
+热可可 | hot cocoa | 핫초코
+玫瑰花酱 | rose jam | 장미잼
+香草布丁 | vanilla pudding | 바닐라 푸딩
+雪莲羹 | snow lotus soup | 설련화탕
+人参茶 | ginseng tea | 인삼차
+莲华灵液 | lotus elixir | 연꽃 영약
+藏红花饭 | saffron rice | 사프란 밥
+三龙护符 | three-drake charm | 세 드래곤의 부적
+金魄罗蛋糕 | golden poro cake | 황금 포로 케이크
+铜锭 | copper bar | 구리 주괴
+铁锭 | iron bar | 철 주괴
+金锭 | gold bar | 금 주괴
+宝石戒指 | gem ring | 보석 반지
+海克斯核心 | hextech core | 마법공학 핵
+珍珠项链 | pearl necklace | 진주 목걸이
+金蛋布丁 | golden egg pudding | 황금알 푸딩
+彩虹毛衣 | rainbow sweater | 무지개 스웨터
+星光奶酪 | starlight cheese | 별빛 치즈
+结晶护符 | crystal charm | 결정 부적
+饲料 | feed | 사료
+
+# What the mine, the woods and the sea bring
+石头 | stone | 돌
+煤 | coal | 석탄
+铜矿 | copper ore | 구리 광석
+铁矿 | iron ore | 철광석
+金矿 | gold ore | 금광석
+紫水晶 | amethyst | 자수정
+绿宝石 | emerald | 에메랄드
+红宝石 | ruby | 루비
+钻石 | diamond | 다이아몬드
+海克斯水晶 | hextech crystal | 마법공학 수정
+木头 | wood | 나무
+野草莓 | wild strawberry | 산딸기
+蒲公英 | dandelion | 민들레
+野葱 | wild leek | 달래
+野菌 | wild mushroom | 야생 버섯
+黑莓 | blackberry | 블랙베리
+野薄荷 | wild mint | 야생 박하
+栗子 | chestnut | 밤
+榛子 | hazelnut | 개암
+松茸 | matsutake | 송이버섯
+冬青果 | holly berry | 호랑가시 열매
+冰凌花 | ice flower | 복수초
+松果 | pine cone | 솔방울
+掉落的羽毛 | fallen feather | 떨어진 깃털
+菜粉蝶 | cabbage butterfly | 배추흰나비
+七星瓢虫 | ladybug | 칠성무당벌레
+蓝闪蝶 | blue morpho | 모르포나비
+蜻蜓 | dragonfly | 잠자리
+知了 | cicada | 매미
+独角仙 | rhinoceros beetle | 장수풍뎅이
+锹形虫 | stag beetle | 사슴벌레
+蚱蜢 | grasshopper | 메뚜기
+蟋蟀 | cricket | 귀뚜라미
+螳螂 | mantis | 사마귀
+天蛾 | hawk moth | 박각시나방
+雪蛾 | snow moth | 눈나방
+霜翅蝶 | frostwing butterfly | 서리날개나비
+大黑蚂蚁 | big black ant | 큰검정개미
+西瓜虫 | pill bug | 공벌레
+金龟子 | scarab beetle | 풍뎅이
+虚空蛾 | void moth | 공허나방
+扇贝壳 | scallop shell | 가리비 껍데기
+海星 | starfish | 불가사리
+海带 | kelp | 다시마
+小螃蟹 | small crab | 작은 게
+海胆 | sea urchin | 성게
+海螺 | conch | 소라
+红珊瑚 | red coral | 붉은 산호
+鹦鹉螺 | nautilus | 앵무조개
+古金币 | old gold coin | 옛 금화
+黑珍珠 | black pearl | 흑진주
+樱花虾 | sakura shrimp | 벚꽃새우
+月光水母 | moon jellyfish | 달해파리
+帝王蟹 | king crab | 킹크랩
+冰海参 | ice sea cucumber | 얼음 해삼
+海葡萄 | sea grapes | 바다포도
+海马 | seahorse | 해마
+沙丁鱼 | sardine | 정어리
+磷光虾 | glowing shrimp | 야광새우
+黑珊瑚 | black coral | 검은 산호
+锚链 | anchor chain | 닻사슬
+船钟 | ship's bell | 배의 종
+金酒杯 | golden goblet | 황금 술잔
+菊石 | ammonite | 암모나이트
+热泉石 | vent stone | 열수석
+深渊水晶 | abyssal crystal | 심연 수정
+
+# Where to fish and dive
+池塘 | pond | 연못
+河边 | river | 강가
+湖心 | lake | 호수
+深海 | deep sea | 심해
+峡谷河道 | Rift river | 협곡 강
+嚎哭深渊 | Howling Abyss | 칼바람 나락
+浅滩 | shallows | 얕은 바다
+珊瑚礁 | coral reef | 산호초
+海草林 | kelp forest | 해초 숲
+深海沟 | deep trench | 해구
+沉船区 | shipwrecks | 난파선
+深渊 | abyss | 심연
+
+# Fish, and what else hangs on the hook
+破草鞋 | worn-out sandal | 낡은 짚신
+空易拉罐 | empty can | 빈 깡통
+小队长的帽子 | little captain's hat | 꼬마 대장의 모자
+鲫鱼 | crucian carp | 붕어
+小龙虾 | crayfish | 가재
+魄罗鲫 | poro carp | 포로붕어
+鲤鱼 | carp | 잉어
+锦鲤 | koi | 비단잉어
+金鳞鲤 | golden-scaled carp | 금비늘 잉어
+池塘老鳖 | old pond turtle | 연못 늙은 자라
+桃花鱼 | peach blossom fish | 복사꽃 물고기
+荷花鲤 | lotus carp | 연꽃잉어
+落叶鳑鲏 | autumn leaf bitterling | 낙엽 납자루
+冰下鲫 | under-ice carp | 얼음 밑 붕어
+晨雾白条 | morning mist minnow | 아침안개 피라미
+萤火鳑鲏 | firefly bitterling | 반딧불 납자루
+烂木头 | rotten wood | 썩은 나무
+马桶盖 | toilet lid | 변기 뚜껑
+草鱼 | grass carp | 초어
+鲶鱼 | catfish | 메기
+鳜鱼 | mandarin fish | 쏘가리
+鱼人的小跟班 | fishman's sidekick | 어인의 꼬마 졸개
+虹鳟 | rainbow trout | 무지개송어
+黄金鳟 | golden trout | 황금송어
+金背大鳟 | big goldback trout | 금등 대왕송어
+春汛鲈鱼 | spring flood bass | 봄물 농어
+香鱼 | sweetfish | 은어
+秋鲑 | autumn salmon | 가을 연어
+冬眠泥鳅 | hibernating loach | 겨울잠 미꾸라지
+雨后黄鳝 | after-rain eel | 비 갠 뒤 드렁허리
+夕照鳡鱼 | sunset yellowcheek | 노을 황어
+旧渔网 | old fishing net | 낡은 그물
+鲢鱼 | silver carp | 백련어
+鳊鱼 | white bream | 납작붕어
+翘嘴 | topmouth culter | 강준치
+大青鱼 | big black carp | 큰 흑련어
+翠神睡莲鲤 | Green Father's lily carp | 초록 아버지의 수련잉어
+湖怪幼崽 | young lake monster | 새끼 호수 괴물
+湖心水怪 | lake monster | 호수 괴물
+银鱼 | icefish | 뱅어
+湖心锦鲤 | lake koi | 호수 비단잉어
+大闸蟹 | hairy crab | 참게
+冰湖白鲟 | ice lake sturgeon | 얼음호수 철갑상어
+雨湖银鲈 | rain lake silver perch | 비 내린 호수 은농어
+月影鳜王 | moonshadow mandarin king | 달그림자 쏘가리왕
+漂流瓶 | message in a bottle | 유리병 편지
+船长的空酒桶 | captain's empty barrel | 선장의 빈 술통
+带鱼 | ribbonfish | 갈치
+黄花鱼 | yellow croaker | 조기
+石斑鱼 | grouper | 능성어
+比尔吉沃特灯笼鱼 | Bilgewater lanternfish | 빌지워터 초롱고기
+金枪鱼 | tuna | 참치
+潮汐珍珠鱼 | tidal pearlfish | 조류 진주고기
+皇帝鱼 | emperor fish | 황제고기
+触手鱿 | tentacle squid | 촉수 오징어
+深海巨鱿 | giant squid | 심해 대왕오징어
+鲅鱼 | Spanish mackerel | 삼치
+飞鱼 | flying fish | 날치
+秋刀鱼 | saury | 꽁치
+鳕鱼王 | king cod | 대왕 대구
+晨曦飞鱼 | dawn flying fish | 새벽 날치
+灯笼鮟鱇 | lantern anglerfish | 초롱아귀
+被拔掉的守卫 | broken ward | 뽑힌 와드
+峡谷迅捷蟹 | Rift Scuttler | 협곡 바위게
+河道泥鳅 | Rift loach | 협곡 미꾸라지
+比尔吉沃特鲈鱼 | Bilgewater bass | 빌지워터 농어
+金色迅捷蟹 | golden Scuttler | 황금 바위게
+幼年纳什男爵 | young Baron Nashor | 어린 내셔 남작
+潮汐海灵的大鲨鱼 | Tidal Trickster's shark | 대양 말썽꾸러기의 상어
+比尔吉沃特花鱼 | Bilgewater flowerfish | 빌지워터 꽃고기
+河道小龙虾 | Rift crayfish | 협곡 가재
+远古魔像鱼 | ancient golem fish | 고대 골렘고기
+冰霜巨魔鳟 | frost troll trout | 서리 트롤 송어
+激流红鲑 | rapids red salmon | 급류 홍연어
+赤岩鲟 | red rock sturgeon | 붉은바위 철갑상어
+断掉的炮车轮子 | broken siege wheel | 부러진 대포 바퀴
+深渊冰鱼 | abyssal icefish | 나락 빙어
+雪球鱼 | snowball fish | 눈덩이 물고기
+极地大鳕 | polar cod | 극지 대구
+冰晶灯笼鱼 | ice crystal lanternfish | 얼음수정 초롱고기
+凛冬之怒 | winter's wrath | 겨울의 분노
+深渊巨口 | mouth of the abyss | 심연의 아귀
+融冰鳟 | meltwater trout | 해빙 송어
+冰原虹鳟 | icefield rainbow trout | 빙원 무지개송어
+深渊鮟鱇 | abyssal anglerfish | 나락 아귀
+冰龙鱼 | ice dragonfish | 얼음 용고기
+嚎哭幽灵鱼 | howling ghostfish | 울부짖는 유령고기
+虚空吞噬鳗 | void gulper eel | 공허 풍선장어
+老鳖王 | old turtle king | 늙은 자라왕
+铁头青鱼王 | ironhead carp king | 무쇠머리 흑련어왕
+湖怪大鲶 | giant lake catfish | 호수 괴물 메기
+海怪巨鱿王 | kraken king | 바다괴물 오징어왕
+熔岩鲟王 | lava sturgeon king | 용암 철갑상어왕
+嚎哭深渊之主 | lord of the Howling Abyss | 칼바람 나락의 군주
+
+# Rarities, stars and natures
+垃圾 | junk | 잡동사니
+普通 | common | 일반
+少见 | uncommon | 고급
+稀有 | rare | 희귀
+史诗 | epic | 영웅
+传说 | legendary | 전설
+优良 | fine | 우량
+极品 | superb | 최상급
+贪吃 | glutton | 먹보
+勤快 | diligent | 부지런함
+懒洋洋 | lazy | 게으름
+黏人 | clingy | 껌딱지
+害羞 | shy | 수줍음
+幸运 | lucky | 행운
+长寿 | long-lived | 장수
+体弱 | frail | 허약
+好生养 | fertile | 순산형
+挑食 | picky | 편식
+省心 | easygoing | 무던함
+急性子 | hasty | 성급함
+爱撒娇 | cuddly | 응석받이
+傲娇 | proud | 새침함
+早熟 | precocious | 조숙
+多产 | prolific | 다산
+
+# The shop, tackle, pets and upgrades
+肥料 | fertilizer | 비료
+金鱼饵 | golden bait | 황금 미끼
+动物零食 | animal treats | 동물 간식
+虫饵 | bug bait | 벌레 미끼
+面团饵 | dough bait | 떡밥
+腥香饵 | scented bait | 향 미끼
+普通虫子 | common bugs | 일반 곤충
+普通或少见的鱼 | common or uncommon fish | 일반·고급 물고기
+浮漂 | float | 찌
+鱼线 | line | 낚싯줄
+鱼钩 | hook | 낚싯바늘
+头灯 | headlamp | 헤드램프
+氧气瓶 | oxygen tank | 산소통
+潜水服 | wetsuit | 잠수복
+脚蹼 | fins | 오리발
+花坛 | flower bed | 화단
+路灯 | street lamp | 가로등
+长椅 | bench | 벤치
+风车 | windmill | 풍차
+小猫 | kitten | 아기 고양이
+柯基 | corgi | 코기
+屎壳郎 | dung beetle | 쇠똥구리
+小鸭 | duckling | 아기 오리
+刺猬 | hedgehog | 고슴도치
+小狐狸 | little fox | 아기 여우
+小龙 | little dragon | 아기 용
+沃土 | rich soil | 비옥한 땅
+丰收 | big harvest | 풍작
+牧草 | lush pasture | 목초
+渔获 | good catch | 어획
+口碑 | good name | 평판
+臂力 | arm strength | 팔 힘
+耐力 | endurance | 지구력
+肺活量 | lung capacity | 폐활량
+草帽 | straw hat | 밀짚모자
+红格子衫 | red plaid shirt | 빨간 체크 셔츠
+巫师 | wizard | 마법사
+海盗 | pirate | 해적
+圣诞老人 | Santa | 산타
+国王 | king | 왕
+坦克 | tank | 탱커
+射手 | marksman | 원거리 딜러
+法师 | mage | 마법사
+刺客 | assassin | 암살자
+辅助 | support | 서포터
+战士 | fighter | 전사
+春 | spring | 봄
+夏 | summer | 여름
+秋 | autumn | 가을
+冬 | winter | 겨울
+清晨 | dawn | 새벽
+白天 | day | 낮
+黄昏 | dusk | 해 질 녘
+夜里 | night | 밤
+
+# Achievements, events and collections
+收菜达人 | master harvester | 수확의 달인
+牧场主 | rancher | 목장주
+钓鱼佬 | angler | 낚시꾼
+跑单王 | delivery king | 배달왕
+神偷 | master thief | 대도
+手艺人 | craftsman | 장인
+小财主 | little tycoon | 작은 부자
+捕虫少年 | bug hunter | 곤충 소년
+采集家 | gatherer | 채집가
+矿工 | miner | 광부
+小摊主 | stall keeper | 노점 주인
+钓鱼周 | fishing week | 낚시 주간
+丰收节 | harvest festival | 수확제
+牧场周 | ranch week | 목장 주간
+跑单周 | delivery week | 배달 주간
+手艺周 | crafting week | 제작 주간
+春天的虫 | spring bugs | 봄 곤충
+夏天的虫 | summer bugs | 여름 곤충
+秋天的虫 | autumn bugs | 가을 곤충
+冬天的虫 | winter bugs | 겨울 곤충
+四季都有的虫 | bugs of all seasons | 사계절 곤충
+春天的野货 | spring finds | 봄 야생 재료
+夏天的野货 | summer finds | 여름 야생 재료
+秋天的野货 | autumn finds | 가을 야생 재료
+冬天的野货 | winter finds | 겨울 야생 재료
+四季都有的野货 | finds of all seasons | 사계절 야생 재료
+池塘的鱼 | fish of the pond | 연못 물고기
+河边的鱼 | fish of the river | 강가 물고기
+湖心的鱼 | fish of the lake | 호수 물고기
+深海的鱼 | fish of the deep sea | 심해 물고기
+峡谷河道的鱼 | fish of the Rift river | 협곡 강 물고기
+嚎哭深渊的鱼 | fish of the Howling Abyss | 칼바람 나락 물고기
+清晨黄昏夜里雨天的鱼 | fish of dawn, dusk, night and rain | 새벽·저녁·밤·비 물고기
+矿石 | ores | 광석
+海底 | sea floor | 바다 밑
+
+# Champions
+亚托克斯 | Aatrox | 아트록스
+阿狸 | Ahri | 아리
+阿卡丽 | Akali | 아칼리
+阿克尚 | Akshan | 아크샨
+阿利斯塔 | Alistar | 알리스타
+安蓓萨 | Ambessa | 암베사
+阿木木 | Amumu | 아무무
+艾尼维亚 | Anivia | 애니비아
+安妮 | Annie | 애니
+厄斐琉斯 | Aphelios | 아펠리오스
+艾希 | Ashe | 애쉬
+奥瑞利安·索尔 | Aurelion Sol | 아우렐리온 솔
+阿萝拉 | Aurora | 오로라
+阿兹尔 | Azir | 아지르
+巴德 | Bard | 바드
+卑尔维斯 | Bel'Veth | 벨베스
+布里茨 | Blitzcrank | 블리츠크랭크
+布兰德 | Brand | 브랜드
+布隆 | Braum | 브라움
+贝蕾亚 | Briar | 브라이어
+凯特琳 | Caitlyn | 케이틀린
+卡蜜尔 | Camille | 카밀
+卡西奥佩娅 | Cassiopeia | 카시오페아
+科加斯 | Cho'Gath | 초가스
+库奇 | Corki | 코르키
+德莱厄斯 | Darius | 다리우스
+黛安娜 | Diana | 다이애나
+蒙多医生 | Dr. Mundo | 문도 박사
+德莱文 | Draven | 드레이븐
+艾克 | Ekko | 에코
+伊莉丝 | Elise | 엘리스
+伊芙琳 | Evelynn | 이블린
+伊泽瑞尔 | Ezreal | 이즈리얼
+费德提克 | Fiddlesticks | 피들스틱
+菲奥娜 | Fiora | 피오라
+菲兹 | Fizz | 피즈
+加里奥 | Galio | 갈리오
+普朗克 | Gangplank | 갱플랭크
+盖伦 | Garen | 가렌
+纳尔 | Gnar | 나르
+古拉加斯 | Gragas | 그라가스
+格雷福斯 | Graves | 그레이브즈
+格温 | Gwen | 그웬
+赫卡里姆 | Hecarim | 헤카림
+黑默丁格 | Heimerdinger | 하이머딩거
+彗 | Hwei | 흐웨이
+俄洛伊 | Illaoi | 일라오이
+艾瑞莉娅 | Irelia | 이렐리아
+艾翁 | Ivern | 아이번
+迦娜 | Janna | 잔나
+嘉文四世 | Jarvan IV | 자르반 4세
+贾克斯 | Jax | 잭스
+杰斯 | Jayce | 제이스
+烬 | Jhin | 진
+金克丝 | Jinx | 징크스
+卡莎 | Kai'Sa | 카이사
+卡莉丝塔 | Kalista | 칼리스타
+卡尔玛 | Karma | 카르마
+卡尔萨斯 | Karthus | 카서스
+卡萨丁 | Kassadin | 카사딘
+卡特琳娜 | Katarina | 카타리나
+凯尔 | Kayle | 케일
+凯隐 | Kayn | 케인
+凯南 | Kennen | 케넨
+卡兹克 | Kha'Zix | 카직스
+千珏 | Kindred | 킨드레드
+克烈 | Kled | 클레드
+克格莫 | Kog'Maw | 코그모
+奎桑提 | K'Sante | 크산테
+乐芙兰 | LeBlanc | 르블랑
+李青 | Lee Sin | 리 신
+蕾欧娜 | Leona | 레오나
+莉莉娅 | Lillia | 릴리아
+丽桑卓 | Lissandra | 리산드라
+卢锡安 | Lucian | 루시안
+璐璐 | Lulu | 룰루
+拉克丝 | Lux | 럭스
+墨菲特 | Malphite | 말파이트
+玛尔扎哈 | Malzahar | 말자하
+茂凯 | Maokai | 마오카이
+易 | Master Yi | 마스터 이
+易大师 | Master Yi | 마스터 이
+梅尔 | Mel | 멜
+米利欧 | Milio | 밀리오
+厄运小姐 | Miss Fortune | 미스 포츈
+莫德凯撒 | Mordekaiser | 모데카이저
+莫甘娜 | Morgana | 모르가나
+纳亚菲利 | Naafiri | 나피리
+娜美 | Nami | 나미
+内瑟斯 | Nasus | 나서스
+诺提勒斯 | Nautilus | 노틸러스
+妮蔻 | Neeko | 니코
+奈德丽 | Nidalee | 니달리
+尼菈 | Nilah | 닐라
+魔腾 | Nocturne | 녹턴
+努努 | Nunu | 누누
+努努和威朗普 | Nunu & Willump | 누누와 윌럼프
+奥拉夫 | Olaf | 올라프
+奥莉安娜 | Orianna | 오리아나
+奥恩 | Ornn | 오른
+潘森 | Pantheon | 판테온
+波比 | Poppy | 뽀삐
+派克 | Pyke | 파이크
+奇亚娜 | Qiyana | 키아나
+奎因 | Quinn | 퀸
+洛 | Rakan | 라칸
+拉莫斯 | Rammus | 람머스
+雷克塞 | Rek'Sai | 렉사이
+芮尔 | Rell | 렐
+烈娜塔 | Renata Glasc | 레나타 글라스크
+雷克顿 | Renekton | 레넥톤
+雷恩加尔 | Rengar | 렝가
+锐雯 | Riven | 리븐
+兰博 | Rumble | 럼블
+瑞兹 | Ryze | 라이즈
+莎弥拉 | Samira | 사미라
+瑟庄妮 | Sejuani | 세주아니
+赛娜 | Senna | 세나
+萨勒芬妮 | Seraphine | 세라핀
+瑟提 | Sett | 세트
+萨科 | Shaco | 샤코
+慎 | Shen | 쉔
+希瓦娜 | Shyvana | 쉬바나
+辛吉德 | Singed | 신지드
+赛恩 | Sion | 사이온
+希维尔 | Sivir | 시비르
+斯卡纳 | Skarner | 스카너
+斯莫德 | Smolder | 스몰더
+娑娜 | Sona | 소나
+索拉卡 | Soraka | 소라카
+斯维因 | Swain | 스웨인
+塞拉斯 | Sylas | 사일러스
+辛德拉 | Syndra | 신드라
+塔姆 | Tahm Kench | 탐 켄치
+塔莉垭 | Taliyah | 탈리야
+泰隆 | Talon | 탈론
+塔里克 | Taric | 타릭
+提莫 | Teemo | 티모
+锤石 | Thresh | 쓰레쉬
+崔丝塔娜 | Tristana | 트리스타나
+特朗德尔 | Trundle | 트런들
+泰达米尔 | Tryndamere | 트린다미어
+崔斯特 | Twisted Fate | 트위스티드 페이트
+图奇 | Twitch | 트위치
+乌迪尔 | Udyr | 우디르
+厄加特 | Urgot | 우르곳
+韦鲁斯 | Varus | 바루스
+薇恩 | Vayne | 베인
+维迦 | Veigar | 베이가
+维克兹 | Vel'Koz | 벨코즈
+薇古丝 | Vex | 벡스
+蔚 | Vi | 바이
+佛耶戈 | Viego | 비에고
+维克托 | Viktor | 빅토르
+弗拉基米尔 | Vladimir | 블라디미르
+沃利贝尔 | Volibear | 볼리베어
+沃里克 | Warwick | 워윅
+孙悟空 | Wukong | 오공
+霞 | Xayah | 자야
+泽拉斯 | Xerath | 제라스
+赵信 | Xin Zhao | 신 짜오
+亚索 | Yasuo | 야스오
+永恩 | Yone | 요네
+约里克 | Yorick | 요릭
+芸阿娜 | Yunara | 유나라
+悠米 | Yuumi | 유미
+扎克 | Zac | 자크
+劫 | Zed | 제드
+泽丽 | Zeri | 제리
+吉格斯 | Ziggs | 직스
+基兰 | Zilean | 질리언
+佐伊 | Zoe | 조이
+婕拉 | Zyra | 자이라

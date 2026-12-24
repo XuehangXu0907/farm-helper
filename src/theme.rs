@@ -1,7 +1,9 @@
 //! Colors, fonts and pixel art, taken from the look of the game itself.
 
+use crate::lang::{language, Language};
 use eframe::egui::{self, Color32, FontFamily, FontId, Pos2, Rect, Stroke, TextStyle, Vec2};
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 pub const GRASS: Color32 = Color32::from_rgb(0x79, 0xC2, 0x57);
 pub const GRASS_DARK: Color32 = Color32::from_rgb(0x5D, 0xA6, 0x40);
@@ -78,23 +80,34 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Uses Windows fonts, because the game's names need Chinese characters.
-fn load_fonts(ctx: &egui::Context) {
-    let folder = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\Fonts\\";
+/// A font of Windows. It stays in memory, so that another language does not load it a second time.
+fn font_file(name: &'static str) -> Option<&'static [u8]> {
+    static LOADED: Mutex<BTreeMap<&str, &[u8]>> = Mutex::new(BTreeMap::new());
+    let mut loaded = LOADED.lock().unwrap();
+    if !loaded.contains_key(name) {
+        let folder = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+        loaded.insert(name, Vec::leak(std::fs::read(format!("{folder}\\Fonts\\{name}")).ok()?));
+    }
+    loaded.get(name).copied()
+}
+
+/// Uses Windows fonts, because the game's names need Chinese characters. The first one suits the language of the window.
+pub fn load_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    // Segoe UI fills in modifier letters and Segoe UI Symbol fills in decorations used in names.
-    let families = [
-        (FontFamily::Proportional, ["msyh.ttc", "segoeui.ttf", "seguisym.ttf"]),
-        (FontFamily::Name("bold".into()), ["msyhbd.ttc", "seguisb.ttf", "seguisym.ttf"]),
-    ];
-    for (family, files) in families {
+    // Segoe UI fills in modifier letters and Segoe UI Symbol fills in decorations used in names. Only Malgun Gothic has
+    // Korean letters.
+    let (regular, bold) = match language() {
+        Language::Korean => {
+            (["malgun.ttf", "msyh.ttc", "segoeui.ttf", "seguisym.ttf"], ["malgunbd.ttf", "msyhbd.ttc", "seguisb.ttf", "seguisym.ttf"])
+        }
+        _ => (["msyh.ttc", "segoeui.ttf", "seguisym.ttf", "malgun.ttf"], ["msyhbd.ttc", "seguisb.ttf", "seguisym.ttf", "malgun.ttf"]),
+    };
+    for (family, files) in [(FontFamily::Proportional, regular), (FontFamily::Name("bold".into()), bold)] {
         let mut names = Vec::new();
         for file in files {
-            if !fonts.font_data.contains_key(file) {
-                let Ok(bytes) = std::fs::read(format!("{folder}{file}")) else { continue };
-                fonts.font_data.insert(file.into(), Arc::new(egui::FontData::from_owned(bytes)));
-            }
+            let Some(bytes) = font_file(file) else { continue };
+            fonts.font_data.insert(file.into(), Arc::new(egui::FontData::from_static(bytes)));
             names.push(file.to_owned());
         }
         names.extend(fallback.iter().cloned());

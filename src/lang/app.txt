@@ -1,0 +1,714 @@
+# The switches, each with its note
+收获 | harvest | 수확
+熟了就收 | as soon as it is ripe | 익으면 바로
+播种 | plant | 파종
+地空了就种 | as soon as a plot is empty | 빈 밭이 생기면 바로
+浇水 | water | 물주기
+浇过的快两成 | watered crops grow 20% faster | 물을 주면 20% 빨리 자람
+施肥 | fertilize | 비료 주기
+省下的时间比肥料值钱才施 | only where the time it saves is worth more than the fertilizer | 아끼는 시간이 비료값보다 가치 있을 때만
+买肥料 | buy fertilizer | 비료 구매
+不够用时买 | when it runs out | 모자랄 때 구매
+先种订单缺的菜 | plant for orders first | 주문에 모자란 작물 먼저
+亏本的不种 | but never at a loss | 손해 보는 것은 안 심음
+开新地 | open new plots | 새 밭 개간
+等级和金币够了就开 | as soon as level and gold allow it | 레벨과 골드가 되면 바로
+采集和打扫 | gather and clean | 채집과 청소
+地里冒出来的都采，屎都扫掉 | picks everything that grows wild and sweeps up every poop | 농장에 자란 것은 모두 줍고 똥은 모두 치움
+抓虫 | catch bugs | 곤충 잡기
+在后台打开网页真的去抓 | really catches them on the farm page in the background | 백그라운드에서 농장 웹페이지를 열어 실제로 잡음
+照看动物 | care for animals | 동물 돌보기
+收、喂、摸，饲料不够就买 | collects, feeds and pets, and buys feed when it runs low | 거두고 먹이고 쓰다듬으며, 사료가 모자라면 구매
+喂零食 | give treats | 간식 주기
+每天买来喂，好感高了更容易多产一个 | bought every day. Animals that like you give one more now and then | 매일 사서 줌. 호감도가 높으면 하나 더 나오기 쉬움
+买动物、扩栏位 | buy animals and pens | 동물과 우리 구매
+空栏位挑最赚的买 | fills empty pens with what pays best | 빈 우리에 가장 많이 버는 동물 구매
+换更好的动物 | switch to better animals | 더 좋은 동물로 교체
+好得多，四天内能回本才换 | only when they are much better and pay back within four days | 훨씬 낫고 나흘 안에 본전을 찾을 때만
+配种 | breed | 교배
+有稀有产物就放进去升一星，没用的幼崽送走 | adds a rare product for one more star, and gives away young that are of no use | 희귀 산물이 있으면 넣어 별 하나를 올리고, 쓸모없는 새끼는 보냄
+换宠物和训练 | switch and train pets | 펫 교체와 훈련
+钓鱼、收菜、打扫时换上有用的 | the one that helps comes along for fishing, harvesting and cleaning | 낚시, 수확, 청소 때 도움 되는 펫으로 교체
+机器空着就做 | keep machines busy | 기계가 비면 바로 만들기
+先做订单要的和面包，再做最赚的 | first bread and what orders need, then what pays best | 주문에 필요한 것과 빵 먼저, 그다음 가장 많이 버는 것
+做好了就收 | collect finished goods | 완성되면 바로 거두기
+交订单、装货船 | deliver orders, load the ship | 주문 납품, 화물선 싣기
+东西够了就交，占额度最多的最后交 | as soon as the goods are there. The one that takes most of the daily limit comes last | 물건이 모이면 바로 납품. 한도를 가장 많이 쓰는 주문은 마지막
+换掉差的订单 | swap bad orders | 나쁜 주문 교체
+做不了、亏本或赚头小就换，今天交不了的只留好单 | those that are impossible, lose gold or earn little. Of those that have to wait for tomorrow, only good ones stay | 불가능하거나 손해거나 벌이가 적으면 교체. 오늘 못 내는 것은 좋은 주문만 남김
+交公会订单 | deliver guild orders | 길드 주문 납품
+凑够领奖的份数才一次交齐，没凑够前留着不卖 | all at once when there is enough for the reward. Until then the goods are kept | 보상받을 만큼 모이면 한 번에 납품. 그 전에는 팔지 않고 보관
+买订单缺的货 | buy what orders lack | 주문에 모자란 물건 구매
+先买摊上的，再挂求购，金币留 2 万 | from stalls first, then by buy request. Always keeps 20,000 gold | 노점에서 먼저 사고, 그다음 구매 요청. 골드 20,000은 남김
+卖给求购的人 | sell to buy requests | 구매 요청에 판매
+扣掉手续费，比自己用和卖商店都不亏才卖，给订单囤的和下矿要的先留着 | only when it brings no less, after the fee, than the shop or your own use. What orders and the mine need is kept | 수수료를 빼고도 직접 쓰거나 상점에 팔 때보다 손해가 아닐 때만. 주문과 광산에 필요한 것은 남김
+摆摊 | sell at the stall | 노점 판매
+没别的用处的先加价摆，一天没人买再卖掉 | goods without another use go there first at a higher price, and to the shop after a day | 다른 쓸 데가 없는 물건을 먼저 웃돈으로 올리고, 하루 동안 안 팔리면 상점에 판매
+卖掉多余的 | sell spare goods | 남는 물건 판매
+贵的加工品留够两单，其余留够一单；亏本不卖，种不了的菜全卖 | keeps enough expensive goods for two orders and enough of the rest for one. Never sells at a loss, and sells every crop that you cannot plant | 비싼 가공품은 주문 두 건, 나머지는 한 건 분량을 남김. 손해 보고는 안 팔고, 심을 수 없는 작물은 모두 판매
+自动钓鱼 | fish | 자동 낚시
+先去有悬赏的钓点，平时带上金鱼饵 | goes where the bounties are first, and uses golden bait | 현상금이 걸린 곳 먼저, 평소에는 황금 미끼 사용
+溜大鱼 | land big fish | 대어 끌어올리기
+在后台打开网页真的去溜 | really lands them on the farm page in the background | 백그라운드에서 농장 웹페이지를 열어 실제로 끌어올림
+钓鱼大赛 | fishing contest | 낚시 대회
+只钓能卖钱的前 30 竿，期间不收菜不偷菜 | only the first 30 casts, because later fish bring no gold. No harvesting or stealing meanwhile | 골드를 버는 처음 30번만 낚고, 그동안 수확과 서리는 안 함
+挖矿 | mining | 채굴
+体力够 30 点就去，也炼锭、升级镐子 | goes with 30 energy, smelts bars and upgrades the pickaxe | 체력이 30이면 가고, 주괴 제련과 곡괭이 강화도 함
+下矿前吃面包 | eat bread before mining | 채굴 전에 빵 먹기
+吃多出来的，吃到当天的上限 | only spare bread, up to the limit of the day | 남는 빵만 하루 한도까지
+自动潜水 | dive | 자동 잠수
+在后台打开网页真的去潜 | really dives on the farm page in the background | 백그라운드에서 농장 웹페이지를 열어 실제로 잠수
+偷菜 | steal | 서리
+菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷 | for 15 minutes only the owner can take ripe crops. After that it waits a random 1 to 5 seconds | 익은 뒤 15분은 주인만 거둘 수 있음. 그 뒤 1~5초를 무작위로 기다렸다가 서리
+跳过有狗的农场 | skip farms with a dog | 개가 있는 농장 건너뛰기
+帮邻居浇水 | water for neighbors | 이웃 밭 물주기
+看邻居时顺手浇，用完每天的次数 | while it looks at their farms, as often as the day allows | 이웃을 둘러보는 김에 하루 횟수만큼
+自动加好友 | make friends | 자동 친구 추가
+有人申请就同意。每 10 分钟逛一家外面的农场，8 级以上还在玩的就发申请，3 天没回应就撤回。好友的菜也能偷 | accepts every request. Every 10 minutes it visits a farm out there, asks active players from level 8 on, and withdraws after 3 days without an answer. You can steal from friends too | 신청이 오면 수락. 10분마다 바깥 농장을 한 곳 둘러보고, 레벨 8 이상이고 활동 중이면 신청. 3일 동안 답이 없으면 취소. 친구 작물도 서리할 수 있음
+给好友拉屎 | leave poops at friends | 친구 농장에 똥 싸기
+看好友时顺手拉，每家每天一坨，用完每天的次数。对方扫掉能得肥料，你自己的其他农场优先 | while it looks at their farms, one a day at each, as often as the day allows. They get fertilizer for sweeping it up, so your own other farms come first | 친구를 둘러보는 김에 한 집에 하루 한 덩이, 하루 횟수만큼. 치우면 비료를 얻으니 내 다른 농장이 먼저
+领奖励 | claim rewards | 보상 받기
+签到、任务、成就、信箱，能领就领 | check-in, tasks, achievements and mail, as soon as they are there | 출석, 임무, 업적, 우편함, 받을 수 있으면 바로
+凑每日任务的货 | get goods for daily tasks | 일일 임무용 물건 모으기
+任务要装船时，先凑出一箱 | when a task wants the ship loaded, one crate comes first | 배에 싣는 임무가 있으면 한 상자 먼저 채움
+捐给博物馆 | donate to the museum | 박물관에 기증
+缺的先捐一个，捐了拿不回来 | one of everything that is missing there. You cannot take it back | 없는 것을 하나씩 먼저 기증. 돌려받을 수 없음
+买升级 | buy upgrades | 업그레이드 구매
+机器、鱼竿和氧气瓶够条件就买。加成挑回本最快的升，要 10 天以上的等 9 级、6 个栏位以后，90 天还回不了本的不升。渔获算不出能赚多少，也不升 | machines, rods and oxygen tanks as soon as possible. Of the talents, the one that pays back soonest: more than 10 days waits for level 9 and 6 pens, more than 90 days is left out. Good catch is left out too, because nobody can tell what it earns | 기계, 낚싯대, 산소통은 조건이 되면 바로 구매. 특성은 본전을 가장 빨리 찾는 것부터: 10일 넘게 걸리면 레벨 9와 우리 6칸 이후에, 90일이 넘으면 제외. 어획은 얼마를 버는지 셀 수 없어 제외
+解锁英雄 | unlock heroes | 영웅 잠금 해제
+碎片够了就解锁，按加成挑，选了不能退 | as soon as there are enough shards, picked by their bonus. This cannot be undone | 조각이 모이면 바로, 보너스를 보고 고름. 되돌릴 수 없음
+去健身房 | train at the gym | 체육관 훈련
+有闲钱才练，先练回本快的 | only with spare gold, first what pays back soonest | 여윳돈이 있을 때만, 본전을 빨리 찾는 것부터
+自动 | automatic | 자동
+自动，哪种赚得多种哪种 | automatic, whatever pays best | 자동, 가장 많이 버는 작물
+请选择 | please choose | 선택하세요
+没有别的要种时种它 | planted when nothing else is needed | 따로 심을 것이 없을 때 심음
+每偷一块，等 | after each plot, wait | 한 칸 서리할 때마다
+到 | to | ~
+秒 | seconds | 초 쉼
+点一下输入，或者左右拖 | click to type, or drag left and right | 눌러서 입력하거나 좌우로 끌기
+
+# The pages and their parts
+农场助手 | Farm Helper | 농장 도우미
+总览 | overview | 한눈에 보기
+全部开关 | all switches | 모든 스위치
+设置 | settings | 설정
+动态 | activity | 활동 기록
+菜地 | field | 밭
+种什么赚得多 | what pays best to plant | 무엇을 심으면 많이 벌까
+牧场 | ranch | 목장
+宠物 | pets | 펫
+加工坊 | workshop | 가공소
+配方 | recipes | 제작법
+订单 | orders | 주문
+货船和公会 | ship & guild | 화물선과 길드
+货船 | cargo ship | 화물선
+公会订单 | guild order | 길드 주문
+买卖 | trade | 거래
+仓库 | barn | 창고
+求购和摆摊 | buy requests & stall | 구매 요청과 노점
+商店 | shop | 상점
+钓鱼 | fishing | 낚시
+鱼饵 | bait | 미끼
+矿洞和潜水 | mine & diving | 광산과 잠수
+矿洞 | mine | 광산
+潜水 | diving | 잠수
+邻居 | neighbors | 이웃
+好友 | friends | 친구
+偷菜记录 | thefts | 서리 기록
+奖励和升级 | rewards & upgrades | 보상과 업그레이드
+奖励 | rewards | 보상
+升级 | upgrades | 업그레이드
+收支 | money | 수입과 지출
+总账 | balance | 전체 합계
+赚在哪里 | where gold came from | 어디서 벌었나
+花在哪里 | where gold went | 어디에 썼나
+每一笔 | all entries | 모든 내역
+今天 | today | 오늘
+昨天 | yesterday | 어제
+明天 | tomorrow | 내일
+现在 | now | 지금
+
+# The top of the window
+启动中… | starting… | 시작하는 중…
+已启动 | started | 시작함
+检查中… | checking… | 확인하는 중…
+运行中 | running | 실행 중
+正在{}… | now: {}… | {} 중…
+出错 | error | 오류
+稍后重试 | will try again | 잠시 후 다시 시도
+出错了，稍后重试 | error, will try again | 오류, 잠시 후 다시 시도
+过会儿再试 | will try again later | 잠시 후 다시 시도
+{#} 级   {#} 金币 | level {}   {} gold | 레벨 {}   {}골드
++ 加农场 | + add farm | + 농장 추가
+新农场 | new farm | 새 농장
+农场 {#} | farm {} | 농장 {}
+已移除这个农场 | this farm was removed | 이 농장을 제거함
+大赛 | contest | 대회
+大赛进行中 | contest running | 대회 진행 중
+大赛 {#} 分 | contest: {} points | 대회 {}점
+第 {#} 名 | place {} | {}위
+还剩 {#} 竿 | {} cast(s) left | {}번 남음
+上次检查没做完 | the last check did not finish | 지난 확인을 끝내지 못함
+设置没有保存 | the settings were not saved | 설정을 저장하지 못함
+正在溜大鱼 | landing a big fish | 대어 끌어올리는 중
+大鱼上钩了 | a big fish is on the hook | 대어가 걸림
+去农场网页把它拉上来 | land it on the farm page | 농장 웹페이지에서 끌어올리세요
+去农场网页把它拉上来，之后会继续钓鱼 | land it on the farm page, then fishing goes on | 농장 웹페이지에서 끌어올리면 낚시를 계속합니다
+打开农场网页 | open the farm page | 농장 웹페이지 열기
+可以换锋喙鸟了 | raptors are available now | 이제 칼날부리로 바꿀 수 있음
+它的蛋能做鸟蛋饼，每栏大约多赚六成 | their eggs make omelets, and each pen earns about 60% more | 알로 오믈렛을 만들 수 있어 우리 한 칸이 약 60% 더 법니다
+打开“牧场”里的“换更好的动物”，应用就会换 | turn on "Switch to better animals" on the page "Ranch" and the app does it | "목장"에서 "더 좋은 동물로 교체"를 켜면 앱이 바꿉니다
+知道了 | OK | 확인
+
+# The overview
+正在读取农场 | reading the farm | 농장을 불러오는 중
+要你动手的 | for you to do | 직접 할 일
+赚了 {#} 金币，花了 {#} 金币 | earned {} gold, spent {} gold | {}골드 벌고 {}골드 씀
+每分钟赚 | per minute | 분당 수입
+订单额度 | order limit | 주문 한도
+帮邻居 | helping | 이웃 돕기
+还没偷成 | nothing stolen yet | 아직 서리한 것 없음
+偷成 {#} 次，共 {#} 个 | {2} item(s) in {1} theft(s) | {}번 서리해 모두 {}개
+{#} 次，共 {#} 个 | {2} item(s) in {1} theft(s) | {}번, 모두 {}개
+{}后去偷 {=} | {2} is next in {1} | {1} 후 {2}에서 서리
+启动后 | since the start | 시작 후
+启动后钓到 {#} 条 | {} fish caught since the start | 시작 후 {}마리 잡음
+偷到 {#} 个 | {} item(s) stolen | {}개 서리함
+被咬 {#} 次 | bitten {} time(s) | {}번 물림
+下一块地 | next plot | 다음 밭
+{#} 级可开 | from level {} | 레벨 {}부터
+第 {#} 块地 | plot {} | {}번째 밭
+空地 | empty plot | 빈 밭
+熟了 | ripe | 익음
+空栏位 | empty pen | 빈 우리
+空着 | free | 비어 있음
+还小 | still young | 아직 어림
+能收了 | ready | 거둘 수 있음
+做好了 | done | 완성
+还没喂 | not fed yet | 아직 안 먹임
+
+# Times and amounts
+{#} 分钟 | {} min | {}분
+{#} 小时 | {}h | {}시간
+{#} 小时 {#} 分 | {}h {}m | {}시간 {}분
+{}后 | in {} | {} 후
+1 月 {#} 日 | Jan {} | 1월 {}일
+2 月 {#} 日 | Feb {} | 2월 {}일
+3 月 {#} 日 | Mar {} | 3월 {}일
+4 月 {#} 日 | Apr {} | 4월 {}일
+5 月 {#} 日 | May {} | 5월 {}일
+6 月 {#} 日 | Jun {} | 6월 {}일
+7 月 {#} 日 | Jul {} | 7월 {}일
+8 月 {#} 日 | Aug {} | 8월 {}일
+9 月 {#} 日 | Sep {} | 9월 {}일
+10 月 {#} 日 | Oct {} | 10월 {}일
+11 月 {#} 日 | Nov {} | 11월 {}일
+12 月 {#} 日 | Dec {} | 12월 {}일
+{#} 金币 | {} gold | {}골드
+{#} 金 | {} gold | {}골드
+{#} 经验 | {} XP | 경험치 {}
+{#} 级 | level {} | 레벨 {}
+{#} 个 | {} | {}개
+{#} 次 | {} time(s) | {}번
+{#} 只 | {} | {}마리
+{#} 坨 | {} | {}덩이
+{} ×{#} | {} ×{} | {} {}개
+{} {#} | {} {} | {} {}
+{#} 个{} | {2} ×{1} | {2} {1}개
+{} {#}/{#} | {} {}/{} | {} {}/{}
+
+# The lists on the pages
+现在没有能做的 | nothing to do right now | 지금 할 수 있는 일이 없음
+现在做不了的 {#} 项 | not possible right now: {} | 지금 할 수 없는 것 {}개
+名单，{#} 人 | list of {} people | 명단 {}명
+正在做… | working… | 하는 중…
+确定{}？ | really {}? | 정말 {}?
+{#} 级解锁 | from level {} | 레벨 {}에 열림
+到上限了 | at the limit | 최대
+可以领了 | ready to claim | 받을 수 있음
+领取 | claim | 받기
+还没完成 | not done yet | 아직 못 끝냄
+每日任务 {#}/{#} | daily task {}/{} | 일일 임무 {}/{}
+{#}/{#} 分 | {}/{} points | {}/{}점
+签到 | check-in | 출석
+每日宝箱 | daily chest | 일일 상자
+新手任务 | beginner's tasks | 초보자 임무
+成就 | achievement | 업적
+本周活动 | event of the week | 이번 주 이벤트
+上周活动名次 | ranking of last week's event | 지난주 이벤트 순위
+宠物礼物 | gift from your pet | 펫의 선물
+信箱 | mail | 우편함
+公会 | guild | 길드
+英雄 | hero | 영웅
+捐博物馆 | donate to the museum | 박물관 기증
+博物馆 | museum | 박물관
+捐出去的东西拿不回来 | you cannot take donations back | 기증한 것은 돌려받을 수 없음
+捐 {#} 样 | donate {} | {}개 기증
+{#} 块熟了 | {} plot(s) ripe | {}칸 익음
+全部收 | harvest all | 모두 수확
+{#} 块空地 | {} empty plot(s) | 빈 밭 {}칸
+种{} | plant {} | {} 심기
+全部种 | plant all | 모두 심기
+{#} 块没浇 | {} plot(s) dry | {}칸 물 안 줌
+全部浇 | water all | 모두 물주기
+{#} 块没施 | {} plot(s) without fertilizer | {}칸 비료 안 줌
+有 {#} 袋肥料 | you have {} bag(s) | 비료 {}봉지 있음
+全部施 | fertilize all | 모두 비료 주기
+开地 | open plot | 밭 개간
+现在 {#} 块 | {} plot(s) now | 지금 {}칸
+多一块每天约多赚 {#} 金币 | one more brings about {} gold a day | 한 칸 더 있으면 하루 약 {}골드 더 벎
+{}收 {#} 个 | {2} item(s) in {1} | {}에 {}개 수확
+每分钟 {#} 金币 | {} gold/min | 분당 {}골드
+{}每分钟 {#} 金币 | {2} gold/min {1} | {} 분당 {}골드
+每块地 | per plot | 밭 한 칸
+每台机器 | per machine | 기계 한 대
+每个栏位 | per pen | 우리 한 칸
+每块地 {#} 金币 | {} gold per plot | 밭 한 칸 {}골드
+每台机器 {#} | {} per machine | 기계 한 대 {}
+每个栏位 {#} | {} per pen | 우리 한 칸 {}
+每天约多赚 {#} 金币 | earns about {} gold more a day | 하루 약 {}골드 더 벎
+{#} 天回本 | paid back in {} day(s) | {}일이면 본전
+
+# Orders
+交订单 | deliver order | 주문 납품
+今日加工单 | workshop order of the day | 오늘의 가공 주문
+交加工单 | deliver workshop order | 가공 주문 납품
+交货 | deliver | 납품
+换一单 | swap | 교체
+换订单 | swap order | 주문 교체
+下一单还要 {} | the next order comes in {} | 다음 주문까지 {}
+大约 {}做好 | goods ready in about {} | 약 {} 후 물건 준비
+大约还要 {} | takes about {} more | 약 {} 더 걸림
+做不了 | not possible | 불가능
+{}现在出不了 | there is no {} now | 지금은 {}을/를 구할 수 없음
+要碰运气，算不出多久 | takes luck, so nobody can tell how long | 운에 달려 있어 시간을 알 수 없음
+今天的额度用完了，{#} 恢复后交 | today's limit is used up, so it goes out when it is full again at {} | 오늘 한도를 다 써서 {}에 회복되면 납품
+今天的额度用完了，明天恢复后交 | today's limit is used up, so it goes out when it is full again tomorrow | 오늘 한도를 다 써서 내일 회복되면 납품
+今天的额度先给更赚的单，{#} 恢复后交 | better orders use today's limit, so it goes out when it is full again at {} | 오늘 한도는 더 버는 주문에 먼저 써서 {}에 회복되면 납품
+今天的额度先给更赚的单，明天恢复后交 | better orders use today's limit, so it goes out when it is full again tomorrow | 오늘 한도는 더 버는 주문에 먼저 써서 내일 회복되면 납품
+占的额度最多，等别的单先交，今天最后交 | takes most of the limit, so it goes out last today, after the others | 한도를 가장 많이 쓰므로 다른 주문을 먼저 내고 오늘 마지막에 납품
+超出今天剩下的额度，游戏不收的话，{#} 恢复后交 | more than what is left of today's limit. If the game refuses it, it goes out when it is full again at {} | 오늘 남은 한도를 넘음. 게임이 받지 않으면 {}에 회복되면 납품
+超出今天剩下的额度，游戏不收的话，明天恢复后交 | more than what is left of today's limit. If the game refuses it, it goes out when it is full again tomorrow | 오늘 남은 한도를 넘음. 게임이 받지 않으면 내일 회복되면 납품
+还剩 {#}/{#} 点 | {} of {} points left | {2}점 중 {1}점 남음
+用完了 | used up | 다 씀
+{#} 恢复 | full again at {} | {}에 회복
+明天恢复 | full again tomorrow | 내일 회복
+不划算，少赚约 {#} 金币 | not worth it, earns about {} gold less | 손해, 약 {}골드 덜 벎
+赚头小，占 {#} 点额度只多赚 {#} 金币 | earns little, only {2} gold more for {1} points of the limit | 벌이가 적음, 한도 {}점에 {}골드만 더 벎
+赚头一般，占 {#} 点额度只多赚 {#} 金币 | earns a fair amount, {2} gold more for {1} points of the limit | 벌이가 보통, 한도 {}점에 {}골드 더 벎
+赚头小，只多赚 {#} 金币 | earns little, only {} gold more | 벌이가 적음, {}골드만 더 벎
+平时每分钟 | usual income per minute | 평소 분당 수입
+每单的数只算还缺的货，已经有的按商店价扣掉 | the numbers of an order only count goods that are still missing. What you already have is taken off at the shop's price | 주문의 숫자는 아직 모자란 물건만 셉니다. 이미 있는 것은 상점 가격으로 뺍니다
+订单给的比平时多才做，赚得最多的排在上面，先做 | the app only works for orders that pay more than usual. The one that earns most is on top and comes first | 평소보다 많이 주는 주문만 합니다. 가장 많이 버는 주문이 위에 있고 먼저 합니다
+每天能交的货有额度，占 1 点至少要多赚 1 金币才接 | there is a daily limit for deliveries, and each point of it has to earn at least 1 gold more | 하루 납품에는 한도가 있어, 1점마다 적어도 1골드는 더 벌어야 맡습니다
+今天轮不上的，要多赚 {#} 金币才留 | orders that have to wait for tomorrow only stay when it is {} gold more | 오늘 차례가 오지 않는 주문은 {}골드 더 벌 때만 남깁니다
+占额度最多的最后交，可以超出一点 | the one that takes most of the limit goes out last, because it may go a little over it | 한도를 가장 많이 쓰는 주문은 마지막에 냅니다. 한도를 조금 넘어도 됩니다
+算上季节、加成、浇水和施肥，扣掉种子和肥料钱 | includes season, talents, watering and fertilizer, less the price of seeds and fertilizer | 계절, 특성, 물주기, 비료를 넣고 씨앗값과 비료값을 뺀 값입니다
+差不到一成时，自动会种快的那种：地空得快，好接订单 | when two are within 10%, automatic takes the faster one, so that plots are free for orders sooner | 차이가 10%가 안 되면 자동은 빨리 자라는 쪽을 심습니다. 밭이 빨리 비어 주문을 받기 좋습니다
+每分钟的金币按季节、性格和好感算，扣掉饲料 | the gold per minute includes season, nature and affection, less the feed | 분당 골드는 계절, 성격, 호감도를 넣고 사료값을 뺀 값입니다
+买来的按四季平均，再扣掉买价 | for animals to buy it is the average of all seasons, less their price | 새로 살 동물은 사계절 평균에서 구매가를 뺀 값입니다
+成品的价减去原料的价，再除以要的分钟数 | the price of the goods less that of the materials, divided by the minutes it takes | 완성품 값에서 재료값을 빼고 걸리는 분으로 나눈 값입니다
+价低的日子不卖，所以至少按平时的价算 | nothing is sold on days with a low price, so it is never less than the usual price | 값이 낮은 날에는 팔지 않으므로 적어도 평소 가격으로 셉니다
+
+# The ship and the guild
+装船 | load ship | 배에 싣기
+装箱 | load | 싣기
+开船 | send ship | 배 출항
+赶不上开船 | too late for the ship | 배 시간에 못 맞춤
+{}后离开 | leaves in {} | {} 후 떠남
+箱子都装满能开船 | it can sail once all crates are full | 상자가 다 차면 출항 가능
+再给 {#} 金币 | that pays {} gold extra | 추가로 {}골드
+{}后到 | arrives in {} | {} 후 도착
+全服交了 {#}/{#} 个 | all players together gave {} of {} | 전체 플레이어가 {2}개 중 {1}개 납품
+交满后发奖 | the reward comes when it is complete | 다 차면 보상 지급
+你交的够领奖了 | you gave enough for it | 보상받을 만큼 냈음
+要交够 5% 才有份 | you have to give 5% to get a share | 5% 이상 내야 몫이 있음
+你还差约 {#} 金币的货 | goods for about {} gold are missing | 약 {}골드어치가 더 필요함
+交的时候也当场给钱 | you are also paid right away | 낼 때 돈도 바로 받음
+剩下要的货不够你凑了 | what is still wanted is not enough for that | 남은 요청량으로는 모자람
+这次没有奖 | so there is no reward this time | 이번에는 보상 없음
+交 {#} 个 | give {} | {}개 납품
+还缺 {#} 个{} | {2} ×{1} missing | {2} {1}개 부족
+你有 {#} 个 | you have {} | {}개 있음
+
+# Trade
+求购 | buy request | 구매 요청
+求购{} | buy request: {} | 구매 요청: {}
+撤掉求购 | withdraw buy request | 구매 요청 취소
+每个 {#} 金币 | {} gold each | 개당 {}골드
+收到 {#} 个 | received {} | {}개 받음
+撤掉 | withdraw | 취소
+我的摊 | my stall | 내 노점
+从摊上领回 | take back from the stall | 노점에서 회수
+领回 | take back | 회수
+卖 {#} 个 {#} 金币 | sell {} for {} gold | {}개 판매 {}골드
+你没有 | you have none | 없음
+要{} | wants {} | {} 구함
+商店 {#} | shop {} | 상점 {}
+全卖 {#} 金币 | sell all for {} gold | 모두 판매 {}골드
+磨饲料 | grind feed | 사료 갈기
+磨 {#} 个做饲料 | grind {} into feed | {}개 갈아 사료 만들기
+卖出 | sell | 판매
+到手 {#} 金币 | {} gold after the fee | 실수령 {}골드
+卖给 {=} | sell to {} | {}에게 판매
+买缺的货 | buy missing goods | 부족한 물건 구매
+
+# Animals
+全部动物 | all animals | 모든 동물
+收 {#} 只 | collect {} | {}마리 거두기
+收牧场 | collect at the ranch | 목장 거두기
+喂 {#} 只 | feed {} | {}마리 먹이기
+喂动物 | feed animals | 동물 먹이기
+摸 {#} 只 | pet {} | {}마리 쓰다듬기
+摸动物 | pet animals | 동물 쓰다듬기
+买 {#} 份 {#} 金币 | buy {} for {} gold | {}개 구매 {}골드
+有 {#} 份 | you have {} | {}개 있음
+动物 | animal | 동물
+{}幼崽 | young {} | 새끼 {}
+{}后再喂 | feed again in {} | {} 후 다시 먹이기
+{}后能收 | ready in {} | {} 후 완료
+{#} 星 | {} star(s) | 별 {}개
+长大 {#}/{#} | grown {}/{} | 성장 {}/{}
+卖掉 | sell | 판매
+卖动物 | sell animal | 동물 판매
+幼崽进牧场 | young to the ranch | 새끼를 목장으로
+{}后出生 | born in {} | {} 후 태어남
+送走幼崽 | give away young | 새끼 보내기
+送走，得 {#} 金币 | give away for {} gold | 보내고 {}골드 받기
+在产房里 | in the nursery | 분만실에 있음
+放进牧场 | move to the ranch | 목장에 넣기
+能配种 | can breed | 교배 가능
+{}后生 | young after {} | {} 후 출산
+配过了 | has bred | 교배함
+再歇 {} | rests for {} | {} 더 쉼
+配种 {#} 金币 | breed for {} gold | 교배 {}골드
+放{}配 {#} 金币 | breed with {} for {} gold | {} 넣고 교배 {}골드
+放{} | with {} | {} 넣음
+幼崽多一星 | one more star for the young | 새끼 별 하나 추가
+一对{} | {} pair | {} 한 쌍
+{#} 小时产一次{} | {2} every {1}h | {}시간마다 {}
+吃 {#} 份饲料 | eats {} feed | 사료 {}개 먹음
+扣掉买价平均每分钟 {#} 金币 | {} gold/min on average after its price | 구매가를 빼면 평균 분당 {}골드
+没有空栏位 | no empty pen | 빈 우리 없음
+买动物 | buy animal | 동물 구매
+买母的 {#} 金币 | buy female for {} gold | 암컷 구매 {}골드
+买公的 {#} 金币 | buy male for {} gold | 수컷 구매 {}골드
+买{} | buy {} | {} 구매
+扩栏位 | add pen | 우리 추가
+多一个栏位 | one more pen | 우리 한 칸 더
+现在空着 {#} 个 | {} free now | 지금 {}칸 비어 있음
+买饲料 | buy feed | 사료 구매
+买零食 | buy treats | 간식 구매
+
+# The workshop
+盖加工坊 | build workshop | 가공소 짓기
+收加工品 | collect goods | 가공품 거두기
+还要 {} | {} left | {} 남음
+在做{} | making {} | {} 만드는 중
+{#} 台机器 | {} machine(s) | 기계 {}대
+空着 {#} 台 | {} free | {}대 비어 있음
+加工品 | goods | 가공품
+收 {#} 样 | collect {} | {}개 거두기
+加机器 | add machine | 기계 추가
+多一台机器 | one more machine | 기계 한 대 더
+加工 | make goods | 가공
+做{} | make {} | {} 만들기
+材料不够 | materials missing | 재료 부족
+没有空机器 | no free machine | 빈 기계 없음
+做一份 | make one | 하나 만들기
+还不如直接卖原料 | selling the materials pays more | 재료를 그냥 파는 편이 나음
+卖 {#} 金币 | sells for {} gold | 판매가 {}골드
+
+# Gathering, the mine and diving
+采集 | gather | 채집
+长在农场里 | grows on the farm | 농장에 자라 있음
+采 | pick | 줍기
+虫子，打开自动抓虫就会去抓 | a bug. Turn on "Catch bugs" to catch it | 곤충. "곤충 잡기"를 켜면 잡으러 감
+打扫 | clean | 청소
+地上的屎 | poops on the ground | 바닥의 똥
+全扫掉 | sweep up all | 모두 치우기
+{}后会再长 | more grows in {} | {} 후 다시 자람
+现在没有能采的 | nothing to pick now | 지금은 주울 것 없음
+体力 | energy | 체력
+每 {#} 分钟回 1 点 | 1 more every {} min | {}분마다 1 회복
+饱腹 {#} | fullness {} | 포만감 {}
+今天吃了 {#}/{#} 个面包 | {} of {} bread eaten today | 오늘 빵 {2}개 중 {1}개 먹음
+最深到过第 {#} 层 | deepest level so far: {} | 지금까지 가장 깊은 곳: {}층
+现在 {#} 级 | level {} now | 지금 레벨 {}
+升级要 {} | the next level needs {} | 다음 레벨 재료: {}
+镐子 | pickaxe | 곡괭이
+升级镐子 | upgrade pickaxe | 곡괭이 강화
+潜水屋 | dive hut | 잠수 오두막
+下水 | dives | 잠수
+今天还有 {#} 次 | {} left today | 오늘 {}번 남음
+氧气 {#} 秒 | {} s of oxygen | 산소 {}초
+最深能到{} | deepest place: {} | {}까지 갈 수 있음
+升级氧气瓶 | upgrade oxygen tank | 산소통 강화
+
+# Fishing
+现在放进仓库 | goes into the barn now | 지금은 창고에 넣음
+现在当场卖掉 | is sold right away now | 지금은 바로 판매
+改成当场卖 | sell right away | 바로 팔기
+改成放仓库 | keep in the barn | 창고에 넣기
+喝茶饮 | drink tea | 차 마시기
+有 {#} 杯 | you have {} | {}잔 있음
+今天多钓 {#} 竿 | adds {} cast(s) today | 오늘 {}번 더 낚시
+喝一杯 | drink one | 한 잔 마시기
+做鱼饵 | make bait | 미끼 만들기
+有 {#} 个 | you have {} | {}개 있음
+{#} 个，每个 {#} 金币 | {2} gold each, you have {1} | {}개, 개당 {}골드
+{#} 个{}做 {#} 个 | takes {2} ×{1}, makes {3} | {2} {1}개로 {3}개 만듦
+做 {#} 个 | make {} | {}개 만들기
+升鱼竿 | upgrade rod | 낚싯대 강화
+升渔具 | upgrade tackle | 낚시 도구 강화
+
+# Upgrades, pets and the shop
+健身 | gym | 체육관
+练{} | train {} | {} 훈련
+跟着你 | follows you | 따라다니는 중
+带上 | take along | 데려가기
+带宠物 | take pet along | 펫 데려가기
+领养宠物 | adopt pet | 펫 입양
+训练宠物 | train pet | 펫 훈련
+训练 {#} 金币 | train for {} gold | 훈련 {}골드
+换宠物 | switch pet | 펫 교체
+买东西 | buy things | 물건 구매
+买 {#} 个 {#} 金币 | buy {} for {} gold | {}개 구매 {}골드
+看门狗 | watchdog | 경비견
+看着菜地，咬偷菜的人 | guards the field and bites thieves | 밭을 지키고 서리꾼을 묾
+洒水器 | sprinkler | 스프링클러
+种下去的菜自动浇水 | waters new crops by itself | 심은 작물에 저절로 물을 줌
+已经有了 | you have it | 이미 있음
+稻草人 | scarecrow | 허수아비
+穿着 | on now | 입고 있음
+换上 | put on | 입히기
+只是好看 | only for looks | 꾸미기용
+买装饰 | buy decoration | 장식 구매
+升级英雄 | upgrade hero | 영웅 강화
+
+# Friends and neighbors
+{#}/{#} 个 | {} of {} | {2}명 중 {1}명
+等 {#} 个人回应 | {} not answered yet | {}명의 답을 기다리는 중
+不再主动加人，剩下的 {#} 个位子留给你自己用 | the app asks nobody else, because the last {} places are for you | 앱은 더 신청하지 않음, 남은 {}자리는 직접 쓰도록 남겨 둠
+同意 | accept | 수락
+拉屎 | poops | 똥 싸기
+今天还能拉 {#} 坨 | {} left today | 오늘 {}덩이 남음
+每家每天一坨 | one a day at each farm | 한 집에 하루 한 덩이
+对方扫掉能得肥料 | they get fertilizer for sweeping it up | 치우면 비료를 얻음
+拉一圈 | leave one everywhere | 한 바퀴 돌기
+想加你 | wants to be your friend | 친구가 되고 싶어 함
+拒绝 | decline | 거절
+还没回应 | no answer yet | 아직 답 없음
+撤回 | withdraw | 취소
+拉一坨 | leave a poop | 한 덩이 싸기
+是好友 | friend | 친구
+删好友 | remove friend | 친구 삭제
+是邻居 | neighbor | 이웃
+加好友 | add friend | 친구 추가
+加好友 {=} | add friend {} | 친구 추가 {}
+同意加好友 | accept friend | 친구 수락
+同意加好友 {=} | accept friend {} | 친구 수락 {}
+拒绝加好友 | decline friend | 친구 거절
+拒绝加好友 {=} | decline friend {} | 친구 거절 {}
+撤回好友申请 | withdraw friend request | 친구 신청 취소
+撤回好友申请 {=} | withdraw friend request to {} | 친구 신청 취소 {}
+删好友 {=} | remove friend {} | 친구 삭제 {}
+拉屎 {=} | poop at {} | 똥 싸기 {}
+帮浇水 | water | 물주기
+帮一圈 | water for all | 한 바퀴 돌기
+所有邻居 | all neighbors | 모든 이웃
+今天还能帮 {#} 次 | {} left today | 오늘 {}번 남음
+农场 | farm | 농장
+等级 | level | 레벨
+狗 | dog | 개
+下次能偷 | next theft | 다음 서리
+不偷 | skip | 제외
+暂时没有 | none for now | 당분간 없음
+有 | yes | 있음
+无 | no | 없음
+不偷 {=} | never steal from {} | {}에서는 서리 안 함
+还没有偷成的 | nothing stolen yet | 아직 서리에 성공한 적이 없습니다
+偷到菜以后，时间、谁家和偷到了什么都会记在这里 | after a theft, this shows when, where and what it was | 서리에 성공하면 언제, 누구네에서, 무엇을 가져왔는지 여기에 적힙니다
+一共偷成 {#} 次，共 {#} 个 | {2} item(s) in {1} theft(s) so far | 지금까지 {}번 서리해 모두 {}개
+被咬和没偷到的不算 | bites and failed tries do not count | 물리거나 실패한 것은 세지 않음
+{#} 块地 | {} plot(s) | 밭 {}칸
+
+# What the app did
+领奖励（{}） | claim reward ({}) | 보상 받기({})
+查看邻居 | look at neighbors | 이웃 확인
+这家现在没有要浇的菜 | nothing to water at this farm now | 이 농장에는 지금 물 줄 작물이 없음
+现在没有哪家要浇水 | no neighbor needs water now | 지금 물이 필요한 이웃이 없음
+今天没有还能拉的好友 | no friend left for today | 오늘은 남은 친구가 없음
+没有说明 | no explanation | 설명 없음
+没收到咬钩时间 | the game did not tell when the fish bites | 입질 시간을 받지 못함
+还没有能钓鱼的地方 | no place to fish yet | 아직 낚시할 곳이 없음
+宝箱里有 {#} 金币 | {} gold in a chest | 보물 상자에 {}골드
+今天还能下水 {#} 次 | {} dive(s) left today | 오늘 잠수 {}번 남음
+抓到 {} | caught {} | {} 잡음
+跑了 {#} 只 | {} got away | {}마리 놓침
+没抓到 | caught nothing | 못 잡음
+什么也没挖到 | found nothing | 아무것도 못 캠
+得 {} | got {} | {} 획득
+吃了 {#} 个{} | ate {2} ×{1} | {2} {1}개 먹음
+从第 {#} 层挖到第 {#} 层 | from level {} down to level {} | {}층부터 {}층까지
+什么也没捞到 | found nothing | 아무것도 못 건짐
+捞到 {} | brought up {} | {} 건짐
+氧气用完了 | the oxygen ran out | 산소가 떨어짐
+丢了一半 | half of it was lost | 절반을 잃음
+下不了水 | could not dive | 물에 들어가지 못함
+潜得太久了 | the dive took too long | 잠수가 너무 오래 걸림
+进不了赛场 | could not enter the contest | 대회장에 들어가지 못함
+{}要付饵钱 | {} costs bait | {}은/는 미끼값이 듦
+改回{} | back to {} | {}으로/로 되돌림
+大鱼 | big fish | 대어
+肥料价格不对劲，没有买 | the price of fertilizer looks wrong, so none was bought | 비료 가격이 이상해서 사지 않음
+农场链接不对 | the farm link is wrong | 농장 링크가 올바르지 않음
+游戏提示太频繁，先停 5 分钟 | the game says that it was too often, so the app waits 5 minutes | 게임에서 너무 잦다고 해서 5분 동안 쉼
+网络问题 | network problem | 네트워크 문제
+游戏回复异常 | strange answer from the game | 게임의 응답이 이상함
+后台浏览器没准备好 | the browser in the background is not ready | 백그라운드 브라우저가 준비되지 않음
+没找到 Edge 浏览器 | could not find the Edge browser | Edge 브라우저를 찾지 못함
+浏览器文件夹 | browser folder | 브라우저 폴더
+Edge 没能启动 | Edge did not start | Edge를 시작하지 못함
+Edge 启动太慢 | Edge took too long to start | Edge가 너무 늦게 시작됨
+和后台浏览器断开了 | lost the browser in the background | 백그라운드 브라우저와 연결이 끊김
+农场网页打不开 | the farm page does not open | 농장 웹페이지가 열리지 않음
+网页打开太慢 | the page took too long to open | 웹페이지가 너무 늦게 열림
+够不着虫子 | could not reach the bug | 곤충에 닿지 않음
+网页连不上游戏 | the page cannot reach the game | 웹페이지가 게임에 연결되지 않음
+网页没有显示结果 | the page showed no result | 웹페이지에 결과가 나오지 않음
+网页上没看到鱼 | there was no fish on the page | 웹페이지에 물고기가 보이지 않음
+溜得太久了 | landing it took too long | 끌어올리는 데 너무 오래 걸림
+换掉做不了的订单 | swap an impossible order | 불가능한 주문 교체
+换掉亏本的订单 | swap an order at a loss | 손해 보는 주문 교체
+换掉赚头小的订单 | swap an order that earns little | 벌이가 적은 주문 교체
+换掉赚头一般的订单 | swap a fair order | 벌이가 보통인 주문 교체
+少赚约 {#} 金币 | about {} gold less | 약 {}골드 덜 벎
+占 {#} 点额度，只多赚 {#} 金币 | only {2} gold more for {1} points of the limit | 한도 {}점에 {}골드만 더 벎
+今天交不了，占 {#} 点额度只多赚 {#} 金币 | not possible today, only {2} gold more for {1} points of the limit | 오늘 못 냄, 한도 {}점에 {}골드만 더 벎
+选的作物还没解锁 | the chosen crop is still locked | 고른 작물이 아직 잠겨 있음
+这次播种超出花费上限 | planting would cost more than allowed | 이번 파종은 지출 한도를 넘음
+
+# The accounts
+买别人的货 | bought from players | 다른 플레이어에게 산 물건
+其他 | other | 기타
+一次性升级 | one-time upgrades | 일회성 업그레이드
+农场天赋 | farm talents | 농장 특성
+鱼竿、机器、镐子 | rod, machines, pickaxe | 낚싯대, 기계, 곡괭이
+开地、栏位 | plots and pens | 밭과 우리
+稻草人、装饰、看门狗 | scarecrow, decorations, dog | 허수아비, 장식, 경비견
+健身、英雄 | gym and heroes | 체육관과 영웅
+种子、肥料 | seeds and fertilizer | 씨앗과 비료
+饲料、零食、配种 | feed, treats, breeding | 사료, 간식, 교배
+种子 | seeds | 씨앗
+零食 | treats | 간식
+日常开销 | running costs | 일상 지출
+求购押金 | deposits for requests | 구매 요청 보증금
+不是应用花的 | not spent by the app | 앱이 쓰지 않은 것
+游戏统计的总花费 | total counted by the game | 게임이 집계한 총지출
+卖给商店 | sold to the shop | 상점에 판매
+卖给别的玩家 | sold to players | 다른 플레이어에게 판매
+挖矿、潜水 | mining and diving | 채굴과 잠수
+摊位 | stall | 노점
+卖出{} | sold {} | {} 판매
+的东西 | goods | 물건
+矿洞里的金币 | gold from the mine | 광산에서 나온 골드
+海底宝箱 | sunken chests | 바닷속 보물 상자
+钓到的鱼 | caught fish | 잡은 물고기
+卖东西 | sales | 물건 판매
+别的收入 | other income | 기타 수입
+应用没记到的 | not seen by the app | 앱이 기록하지 못한 것
+游戏统计的总收入 | total counted by the game | 게임이 집계한 총수입
+赚了 | earned | 수입
+花了 | spent | 지출
+净赚 | net gain | 순이익
+有人买了摊上的东西 | somebody bought from the stall | 노점 물건이 팔림
+有人买走了 {} | somebody bought {} | {} 팔림
+今天有 {#} 花在升级、开地这些一次性的上面 | today {} went into one-time things like upgrades and plots | 오늘 지출 중 {}골드는 업그레이드와 밭 개간 같은 일회성 지출입니다
+不算它们，今天净赚 {#} | without them, today's net gain is {} | 이를 빼면 오늘 순이익은 {}골드입니다
+一共花的比赚的多，是因为金币也能从农场外面来 | more was spent than earned in all, because gold can also come from outside the farm | 번 것보다 쓴 것이 많은 것은 골드가 농장 밖에서도 들어오기 때문입니다
+单位是金币，今天从 0 点算起 | all in gold. Today starts at midnight | 단위는 골드이고 오늘은 0시부터 셉니다
+一共赚了、花了多少是游戏自己统计的，今天的和下面的分类按应用的记录 | the totals come from the game itself. Today and the kinds below come from the records of the app | 전체 수입과 지출은 게임이 직접 센 값이고, 오늘 값과 아래 분류는 앱의 기록입니다
+还没有收入 | no income yet | 아직 수입이 없습니다
+卖了东西、交了订单、领了奖励以后，赚在哪里、赚了多少都会记在这里 | after sales, orders and rewards, this shows where the gold came from | 물건을 팔거나 주문을 내거나 보상을 받으면 어디서 얼마를 벌었는지 여기에 적힙니다
+应用没记到的：你在网页上自己赚的，装应用以前赚的，还有旧版没写进日志的悬赏、升级奖励和海底宝箱 | not seen by the app: what you earned yourself on the farm page or before you had the app, and bounties, level rewards and sunken chests that older versions did not write down | 앱이 기록하지 못한 것: 웹페이지에서 직접 번 것, 앱을 쓰기 전에 번 것, 옛 버전이 적지 않은 현상금, 레벨 보상, 바닷속 보물 상자
+还没有花费 | nothing spent yet | 아직 지출이 없습니다
+买了东西以后，花在哪里、花了多少都会记在这里 | after you buy something, this shows where the gold went | 물건을 사면 어디에 얼마를 썼는지 여기에 적힙니다
+不是应用花的：总花费减去应用花的，比如你在网页上买的，还有装应用以前花的 | not spent by the app: the total less what the app spent, for example what you bought on the farm page or before you had the app | 앱이 쓰지 않은 것: 총지출에서 앱이 쓴 것을 뺀 값으로, 웹페이지에서 직접 샀거나 앱을 쓰기 전에 쓴 것입니다
+求购押金：挂求购时先押下、还没换成货的钱，撤掉就退回来，所以总账里不算 | deposits for requests: gold that waits for goods. It comes back when a request is withdrawn, so the balance leaves it out | 구매 요청 보증금: 요청을 올릴 때 맡기고 아직 물건으로 바뀌지 않은 돈. 취소하면 돌아오므로 전체 합계에서 뺍니다
+换到货的部分算在“买别人的货”里 | what already became goods is part of "Bought from players" | 이미 물건으로 바뀐 몫은 "다른 플레이어에게 산 물건"에 들어갑니다
+一共 | total | 전체
+赚了多少、花了多少、什么时候，会一笔一笔列在这里 | everything that is earned or spent is listed here, with its time | 언제 얼마를 벌고 썼는지 하나씩 여기에 적힙니다
+全部 | all | 전체
+只看赚的 | earned | 수입만
+只看花的 | spent | 지출만
+还没有赚到金币 | no gold earned yet | 아직 번 골드가 없습니다
+还没有花过金币 | no gold spent yet | 아직 쓴 골드가 없습니다
+赚 {#}，花 {#} | earned {}, spent {} | 수입 {}, 지출 {}
+合计 | total | 합계
+
+# The settings
+语言 · Language | language | 언어 · Language
+农场链接 | farm link | 농장 링크
+粘贴你的农场链接就能开始 | paste the link of your farm to start | 농장 링크를 붙여넣으면 시작합니다
+开关先照抄刚才那个农场的，加好以后可以改 | the switches are copied from the other farm. You can change them later | 스위치는 방금 보던 농장을 따라 하고, 추가한 뒤 바꿀 수 있습니다
+不加了 | cancel | 그만두기
+更换农场链接 | change farm link | 농장 링크 바꾸기
+再点一次，从应用里移除 | click again to remove it from the app | 한 번 더 누르면 앱에서 제거
+移除这个农场 | remove this farm | 이 농장 제거
+只从应用里移除，网页上的农场不变 | only from the app. The farm itself stays as it is | 앱에서만 제거됩니다. 농장 자체는 그대로입니다
+拿到这个链接的人都能操作你的农场，别发给别人 | anyone with this link can play your farm, so keep it to yourself | 이 링크가 있으면 누구나 농장을 조작할 수 있으니 남에게 보내지 마세요
+保存链接 | save link | 링크 저장
+这个农场已经加过了 | this farm is already here | 이미 추가한 농장입니다
+要在网页上做的 | only on the farm page | 웹페이지에서 할 일
+刮刮乐、赛跑下注 | scratch cards, race bets | 즉석 복권, 경주 내기
+拿金币碰运气，应用不代做 | that is gambling, which the app leaves to you | 골드로 운을 시험하는 일이라 앱이 대신하지 않음
+留言、写信、漂流瓶、告示牌 | messages, letters, bottles, signs | 방명록, 편지, 유리병 편지, 알림판
+会发给别人看，要自己写 | others will read them, so write them yourself | 다른 사람이 읽으니 직접 써야 함
+按编号加好友 | add a friend by number | 번호로 친구 추가
+要输对方的编号 | you need the number of the player | 상대의 번호가 필요함
+自己定价摆摊 | a stall with your own prices | 직접 값을 정하는 노점
+加价很难卖掉，应用只摆没别的用处的东西 | higher prices rarely sell, so the app only puts out what has no other use | 웃돈을 붙이면 잘 안 팔려서 앱은 다른 쓸 데가 없는 것만 올림
+英雄换装、皮肤、布置农场 | outfits, skins, decorating | 영웅 의상, 스킨, 농장 꾸미기
+要看着画面挑 | you have to see them to choose | 화면을 보고 골라야 함
+拔菜、种树砍树、加急加工 | uproot crops, trees, rush goods | 작물 뽑기, 나무 심고 베기, 가공 서두르기
+用得少，做了不能反悔 | rarely useful, and cannot be undone | 쓸 일이 적고 되돌릴 수 없음
+版本 {#} | version {} | 버전 {}
+自动更新 | automatic updates | 자동 업데이트
+有新版就自己下载，在不打扰你的时候换上。农场会先做完手上的事 | gets new versions by itself and switches when it does not disturb you. The farms finish what they are doing first | 새 버전이 나오면 알아서 내려받아 방해되지 않을 때 교체. 농장은 하던 일을 먼저 끝냄
+检查更新 | check for updates | 업데이트 확인
+更新到 {#} | update to {} | {}으로/로 업데이트
+现在换上 | switch now | 지금 교체
+更新说明 | release notes | 업데이트 내역
+还没检查过有没有新版 | not checked for a new version yet | 아직 새 버전을 확인하지 않았습니다
+{} {#} 看过，这是最新版 | this is the latest version, checked {} at {} | 최신 버전입니다. {} {}에 확인
+正在检查… | checking… | 확인하는 중…
+有新版 {#} | version {} is available | 새 버전 {}이/가 나왔습니다
+正在下载 {#}… | downloading {}… | {} 내려받는 중…
+农场做完手上的事，就换上 {#} | {} takes over once the farms have finished what they are doing | 농장이 하던 일을 끝내면 {}으로/로 교체합니다
+{#} 已经下载好 | {} is ready | {} 내려받기를 마쳤습니다
+窗口收进托盘后，或者你 5 分钟没碰电脑时，就换上 | it takes over once the window is in the tray, or when nobody touched the computer for 5 minutes | 창이 트레이로 들어가거나 5분 동안 컴퓨터를 쓰지 않으면 교체합니다
+正在换上新版 | switching to the new version | 새 버전으로 교체하는 중입니다
+{#} 没能启动 | {} did not start | {}이/가 시작되지 않음
+已经换回 {#} | back to {} | {}으로/로 되돌림
+已更新到 {#} | updated to {} | {}으로/로 업데이트함
+看不懂新版的版本号 | the new version has a strange number | 새 버전의 번호를 알 수 없음
+新版里没有程序 | the new version has no program | 새 버전에 프로그램이 없음
+新版没有校验值 | the new version has no checksum | 새 버전에 검사값이 없음
+GitHub 说问得太频繁 | GitHub says that it was asked too often | GitHub에서 요청이 너무 잦다고 함
+GitHub 回复异常 | strange answer from GitHub | GitHub의 응답이 이상함
+没能下载 {#} | could not download {} | {}을/를 내려받지 못함
+{#} 用不了 | {} does not work | {}을/를 쓸 수 없음
+没能检查更新 | could not check for updates | 업데이트를 확인하지 못함
+看不懂 GitHub 的回复 | could not read the answer from GitHub | GitHub의 응답을 읽지 못함
+存不下 | could not save it | 저장하지 못함
+网络断了 | the connection broke | 연결이 끊김
+文件不完整 | the file is incomplete | 파일이 온전하지 않음
+Windows 不让它运行 | Windows does not let it run | Windows가 실행을 막음
+它没有反应 | it does not respond | 응답이 없음
+它没能启动 | it did not start | 시작하지 못함
+里面是 {=} | it contains {} | 안에 든 것은 {}
+没能换上 {#} | could not switch to {} | {}으로/로 교체하지 못함
+打开农场助手 | open Farm Helper | 농장 도우미 열기
+退出，农场不再自动跑 | quit and stop the farms | 종료하고 농장 멈추기

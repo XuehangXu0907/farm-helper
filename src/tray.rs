@@ -2,6 +2,7 @@
 //!
 //! It has its own thread and hidden window, so it answers clicks while the main window is hidden.
 
+use crate::lang::{say, APP};
 use crate::start::Place;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
@@ -27,6 +28,8 @@ const SOON: u32 = 100; // Milliseconds until the window should have reacted
 
 /// The main window, for the callbacks that Windows calls without any data of ours.
 static MAIN: AtomicIsize = AtomicIsize::new(0);
+/// The hidden window that has the icon.
+static ICON: AtomicIsize = AtomicIsize::new(0);
 /// Whether the icon is there. Without it, a hidden window could not be opened again.
 static ICON_SHOWN: AtomicBool = AtomicBool::new(false);
 static HIDDEN: AtomicBool = AtomicBool::new(false);
@@ -106,6 +109,7 @@ fn run(key: u16, ready: &Sender<isize>) {
         if window.is_null() {
             return;
         }
+        ICON.store(window as isize, Relaxed);
         add_icon(window);
         let (event, outside) = (EVENT_SYSTEM_MINIMIZESTART, WINEVENT_OUTOFCONTEXT);
         SetWinEventHook(event, event, null_mut(), Some(on_minimize), GetCurrentProcessId(), 0, outside);
@@ -132,14 +136,29 @@ unsafe fn add_icon(window: HWND) {
     let (width, height) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
     // Resource 1 is the icon that `build.rs` puts into the program file.
     data.hIcon = LoadImageW(GetModuleHandleW(null()), 1 as _, IMAGE_ICON, width, height, LR_SHARED);
-    for (to, from) in data.szTip.iter_mut().zip(wide("农场助手")) {
-        *to = from;
-    }
+    write_name(&mut data);
     // Adding fails when the icon is still there: Windows also reports a new taskbar when only the scale changed.
     let shown = Shell_NotifyIconW(NIM_ADD, &data) != 0 || Shell_NotifyIconW(NIM_MODIFY, &data) != 0;
     ICON_SHOWN.store(shown, Relaxed);
     if !shown && is_hidden() {
         open();
+    }
+}
+
+fn write_name(data: &mut NOTIFYICONDATAW) {
+    for (to, from) in data.szTip.iter_mut().zip(wide(&say(APP))) {
+        *to = from;
+    }
+}
+
+/// Writes the name of the app at the icon again, after another language was chosen.
+pub fn rename() {
+    let window = ICON.load(Relaxed);
+    if window != 0 {
+        let mut data = icon_data(window as HWND);
+        data.uFlags = NIF_TIP;
+        write_name(&mut data);
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
     }
 }
 
@@ -157,8 +176,8 @@ unsafe fn open() {
 
 unsafe fn menu(window: HWND) {
     let menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, MENU_OPEN, wide("打开农场助手").as_ptr());
-    AppendMenuW(menu, MF_STRING, MENU_QUIT, wide("退出，农场不再自动跑").as_ptr());
+    AppendMenuW(menu, MF_STRING, MENU_OPEN, wide(&say("打开农场助手")).as_ptr());
+    AppendMenuW(menu, MF_STRING, MENU_QUIT, wide(&say("退出，农场不再自动跑")).as_ptr());
     let mut at = POINT { x: 0, y: 0 };
     GetCursorPos(&mut at);
     // Without this the menu would stay open after a click somewhere else.

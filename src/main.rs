@@ -11,6 +11,7 @@ mod eta;
 mod friends;
 mod income;
 mod land;
+mod lang;
 mod market;
 mod menu;
 mod mine;
@@ -59,6 +60,7 @@ fn main() -> eframe::Result {
         return Ok(());
     };
 
+    lang::start();
     let updates = update::Updates::start(&start);
     let farms = bot::saved_farms().into_iter().map(|slot| bot::start(slot, bot::load_config(slot), start.hello())).collect();
     let size = window::Size::load();
@@ -70,7 +72,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     let result = eframe::run_native(
-        "农场助手",
+        &lang::say(lang::APP),
         options,
         Box::new(move |cc| {
             theme::apply(&cc.egui_ctx);

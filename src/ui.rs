@@ -10,6 +10,7 @@ mod version;
 use crate::autos::Auto;
 use crate::bot::{self, lock, now, Shared, State};
 use crate::income;
+use crate::lang::{self, say, Language, APP};
 use crate::menu::{self, grouped, minutes_text, Fold, Request, Row};
 use crate::start::Start;
 use crate::thefts;
@@ -32,7 +33,7 @@ const CONFIRM_TIME: Duration = Duration::from_secs(5); // For the second click o
 const RAPTOR_LEVELS: std::ops::Range<i64> = 9..11;
 
 const EDGE: i8 = 18; // Space at the left and right of the header, the pages and the activity
-const LIST_WIDTH: f32 = 148.0; // The list of pages
+const LIST_WIDTH: f32 = 148.0; // The list of pages, unless a title needs more
 const ACTIVITY_WIDTH: f32 = 340.0;
 const LEAST_PART: f32 = 440.0; // Two parts stand beside each other where both get this much
 const LEAST_SWITCHES: f32 = 320.0; // The same for the page with all switches
@@ -139,7 +140,7 @@ fn banner(ctx: &egui::Context, id: &str, fill: Color32, add: impl FnOnce(&mut Ui
 /// The one thing to do about a banner, at its right end. Returns true when it was clicked.
 fn banner_button(ui: &mut Ui, label: &str) -> bool {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        let button = Button::new(RichText::new(label).font(bold(BODY)).color(INK));
+        let button = Button::new(RichText::new(say(label)).font(bold(BODY)).color(INK));
         ui.add(button.fill(GOLD).stroke(Stroke::new(2.0_f32, BARK))).clicked()
     })
     .inner
@@ -265,8 +266,8 @@ fn top_bar(ctx: &egui::Context, tabs: &[Tab], current: usize, shared: &Shared) -
     let frame = Frame::new().fill(WOOD).inner_margin(Margin::symmetric(EDGE, 8));
     egui::TopBottomPanel::top("farms").frame(frame).show_separator_line(false).show(ctx, |ui| {
         let doing = if shared.status.starts_with("出错") { "稍后重试" } else { &shared.status };
-        let doing = ui.painter().layout_no_wrap(doing.to_owned(), regular(BODY), Color32::WHITE);
-        let contest = ui.painter().layout_no_wrap(shared.contest.clone(), regular(SMALL), GOLD);
+        let doing = ui.painter().layout_no_wrap(say(doing), regular(BODY), Color32::WHITE);
+        let contest = ui.painter().layout_no_wrap(say(&shared.contest), regular(SMALL), GOLD);
         ui.horizontal_top(|ui| {
             let width = doing.size().x.max(contest.size().x);
             let room = ui.available_width() - width - 20.0;
@@ -278,8 +279,10 @@ fn top_bar(ctx: &egui::Context, tabs: &[Tab], current: usize, shared: &Shared) -
                     }
                 }
                 if tabs.len() < bot::MAX_FARMS {
-                    ui.allocate_ui_with_layout(Vec2::new(90.0, SIGN_HEIGHT), Layout::left_to_right(Align::Center), |ui| {
-                        let add = Button::new(RichText::new("+ 加农场").color(Color32::WHITE));
+                    let add = say("+ 加农场");
+                    let width = one_line(ui, &add, regular(BODY)) + 2.0 * ui.spacing().button_padding.x;
+                    ui.allocate_ui_with_layout(Vec2::new(width, SIGN_HEIGHT), Layout::left_to_right(Align::Center), |ui| {
+                        let add = Button::new(RichText::new(add).color(Color32::WHITE));
                         if ui.add(add.fill(Color32::TRANSPARENT).stroke(Stroke::NONE)).clicked() {
                             wish = Some(Wish::Add);
                         }
@@ -315,6 +318,7 @@ fn sign(ui: &mut Ui, tab: &Tab, open: bool) -> bool {
         Tab { level: 0, .. } => String::new(),
         _ => format!("{} 级   {} 金币", tab.level, grouped(tab.gold)),
     };
+    let state = say(&state);
     let name = ui.painter().layout_no_wrap(tab.name.clone(), bold(BODY), ink);
     let below = ui.painter().layout_no_wrap(state.clone(), regular(SMALL), small);
     let width = name.size().x.max(below.size().x) + 24.0;
@@ -337,17 +341,26 @@ fn raptor_notice(ctx: &egui::Context, shared: &mut Shared) -> bool {
     let mut read = false;
     banner(ctx, "raptors", LEAF, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("可以换锋喙鸟了").font(bold(TITLE)));
-            ui.label("它的蛋能做鸟蛋饼，每栏大约多赚六成。打开“牧场”里的“换更好的动物”，应用就会换。");
+            ui.label(RichText::new(say("可以换锋喙鸟了")).font(bold(TITLE)));
             read = banner_button(ui, "知道了");
         });
+        let why = "它的蛋能做鸟蛋饼，每栏大约多赚六成。打开“牧场”里的“换更好的动物”，应用就会换。";
+        paragraph(ui, why, regular(BODY), Color32::WHITE);
     });
     shared.config.raptor_notice_read = read;
     read
 }
 
+/// How wide the list of pages is, so that each title fits beside the number of things to do there.
+fn list_width(ctx: &egui::Context) -> f32 {
+    let width = |title: &str| ctx.fonts(|fonts| fonts.layout_no_wrap(say(title), bold(BODY), INK).size().x);
+    let titles = PAGES.iter().map(|(title, _)| *title).chain([OVERVIEW, SWITCHES, SETTINGS]);
+    titles.fold(LIST_WIDTH, |most, title| most.max(width(title) + 56.0))
+}
+
 /// One entry in the list of pages, with the number of things to do there. Returns true when it was clicked.
 fn entry(ui: &mut Ui, selected: bool, title: &str, count: usize) -> bool {
+    let title = &say(title);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
     response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), selected, title));
     let painter = ui.painter();
@@ -369,7 +382,7 @@ fn entry(ui: &mut Ui, selected: bool, title: &str, count: usize) -> bool {
 
 /// A row that only tells something.
 fn fact(name: &str, detail: impl Into<String>) -> Row {
-    Row { name: name.into(), detail: detail.into(), choices: vec![], fold: Fold::Never }
+    Row { name: name.into(), of_player: false, detail: detail.into(), choices: vec![], fold: Fold::Never }
 }
 
 /// What is left of today, from all over the farm.
@@ -422,7 +435,7 @@ fn facts(title: &str, shared: &Shared) -> Vec<Row> {
 fn explanation(title: &str, shared: &Shared) -> Option<String> {
     Some(match title {
         "订单" => format!(
-            "平时每分钟：{}。每单的数只算还缺的货，已经有的按商店价扣掉。订单给的比平时多才做，赚得最多的排在上面，先做。每天能交的货有额度，占 1 点至少要多赚 1 金币才接；\
+            "平时每分钟：{}。每单的数只算还缺的货，已经有的按商店价扣掉。订单给的比平时多才做，赚得最多的排在上面，先做。每天能交的货有额度，占 1 点至少要多赚 1 金币才接。\
              今天轮不上的，要多赚 {:.1} 金币才留。占额度最多的最后交，可以超出一点。",
             shared.income, shared.wait_worth
         ),
@@ -459,8 +472,8 @@ impl FarmView {
     fn tab(&self) -> Tab {
         let shared = lock(&self.state);
         let name = match (shared.config.farm_url.is_empty(), shared.name.is_empty()) {
-            (true, _) => "新农场".to_owned(),
-            (false, true) => format!("农场 {}", shared.slot + 1),
+            (true, _) => say("新农场"),
+            (false, true) => say(&format!("农场 {}", shared.slot + 1)),
             (false, false) => shared.name.clone(),
         };
         let failed = shared.status.starts_with("出错");
@@ -482,20 +495,22 @@ impl FarmView {
         let mut changed = raptor_notice(ctx, shared);
         if shared.config.farm_url.is_empty() {
             egui::CentralPanel::default().show(ctx, |ui| {
+                self.languages(ui);
                 ui.add_space(24.0);
-                ui.heading("粘贴你的农场链接就能开始");
+                ui.heading(say("粘贴你的农场链接就能开始"));
                 changed |= self.link_form(ui, shared, &others);
                 if !others.is_empty() {
                     ui.add_space(8.0);
                     note(ui, "开关先照抄刚才那个农场的，加好以后可以改。");
-                    if ui.button("不加了").clicked() {
+                    if ui.button(say("不加了")).clicked() {
                         wish = Some(Wish::Remove);
                     }
                 }
             });
         } else {
-            self.list(ctx, shared);
-            let wide = ctx.screen_rect().width() >= WIDE_WINDOW;
+            let list = list_width(ctx);
+            self.list(ctx, shared, list);
+            let wide = ctx.screen_rect().width() >= WIDE_WINDOW + list - LIST_WIDTH;
             // The rest of the edge at the right is the room for the scroll bar.
             let inside = Margin { left: EDGE, right: EDGE - SCROLL_ROOM as i8, top: 14, bottom: 8 };
             if wide {
@@ -535,9 +550,9 @@ impl FarmView {
     }
 
     /// The list of pages at the left.
-    fn list(&mut self, ctx: &egui::Context, shared: &Shared) {
+    fn list(&mut self, ctx: &egui::Context, shared: &Shared, width: f32) {
         let frame = Frame::new().fill(SHADE).inner_margin(Margin::symmetric(0, 10));
-        let panel = egui::SidePanel::left("pages").exact_width(LIST_WIDTH).resizable(false);
+        let panel = egui::SidePanel::left("pages").exact_width(width).resizable(false);
         panel.show_separator_line(false).frame(frame).show(ctx, |ui| {
             ScrollArea::vertical().show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -565,23 +580,23 @@ impl FarmView {
     fn banners(&self, ctx: &egui::Context, shared: &Shared) {
         if let Some(problem) = shared.status.strip_prefix("出错：") {
             banner(ctx, "problem", ALARM, |ui| {
-                paragraph(ui, format!("上次检查没做完：{problem}"), regular(BODY), Color32::WHITE);
+                paragraph(ui, &format!("上次检查没做完：{problem}"), regular(BODY), Color32::WHITE);
             });
         }
         if let Some(error) = &self.save_error {
             banner(ctx, "save-error", ALARM, |ui| {
-                paragraph(ui, format!("设置没有保存：{error}"), regular(BODY), Color32::WHITE);
+                paragraph(ui, &format!("设置没有保存：{error}"), regular(BODY), Color32::WHITE);
             });
         }
         if shared.landing {
             banner(ctx, "landing", WATER, |ui| {
-                ui.label(RichText::new("正在溜大鱼").font(bold(TITLE)));
+                ui.label(RichText::new(say("正在溜大鱼")).font(bold(TITLE)));
             });
         } else if shared.big_fish {
             banner(ctx, "big-fish", WATER, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("大鱼上钩了").font(bold(TITLE)));
-                    ui.label("去农场网页把它拉上来，之后会继续钓鱼。");
+                    ui.label(RichText::new(say("大鱼上钩了")).font(bold(TITLE)));
+                    ui.label(say("去农场网页把它拉上来，之后会继续钓鱼。"));
                     if banner_button(ui, "打开农场网页") {
                         ctx.open_url(egui::OpenUrl::new_tab(&shared.config.farm_url));
                     }
@@ -593,7 +608,7 @@ impl FarmView {
     /// The first page: what the player has to do, the picture of the farm, the orders and the rest of the day.
     fn overview(&mut self, ui: &mut Ui, shared: &mut Shared, wide: bool) {
         if shared.plots.is_empty() {
-            ui.heading("正在读取农场");
+            ui.heading(say("正在读取农场"));
             return;
         }
         let busy: Vec<&Request> = shared.requests.iter().collect();
@@ -697,17 +712,19 @@ impl FarmView {
         let mut changed = false;
         columns(ui, 2, LEAST_PART, |columns| {
             let ui = &mut columns[0];
+            heading(ui, "语言 · Language");
+            self.languages(ui);
             heading(ui, "农场链接");
             if self.editing_link {
                 changed |= self.link_form(ui, shared, others);
-            } else if ui.button("更换农场链接").clicked() {
+            } else if ui.button(say("更换农场链接")).clicked() {
                 self.editing_link = true;
             }
             if !others.is_empty() {
                 ui.add_space(4.0);
                 let waiting = self.removing.map(|at| at.elapsed()).filter(|time| *time < CONFIRM_TIME);
                 let label = if waiting.is_some() { "再点一次，从应用里移除" } else { "移除这个农场" };
-                if ui.button(label).clicked() {
+                if ui.button(say(label)).clicked() {
                     match waiting {
                         Some(time) if time > CONFIRM_DELAY => *wish = Some(Wish::Remove),
                         Some(_) => {}
@@ -726,11 +743,27 @@ impl FarmView {
             let rows = ONLY_ON_THE_PAGE.map(|(what, why)| fact(what, why));
             action_rows(ui, &rows.iter().collect::<Vec<_>>(), |_| true, &[], &mut None);
             ui.add_space(8.0);
-            if ui.button("打开农场网页").clicked() {
+            if ui.button(say("打开农场网页")).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(&shared.config.farm_url));
             }
         });
         changed
+    }
+
+    /// The languages of the window, each under its own name.
+    fn languages(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            for language in Language::ALL {
+                let button = Button::new(language.name()).selected(language == lang::language());
+                if ui.add(button).clicked() {
+                    lang::choose(language);
+                    self.save_error = lang::save(language).err();
+                    load_fonts(ui.ctx());
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(say(APP)));
+                    tray::rename();
+                }
+            }
+        });
     }
 
     fn link_form(&mut self, ui: &mut Ui, shared: &mut Shared, others: &[&str]) -> bool {
@@ -738,7 +771,7 @@ impl FarmView {
         // Hidden for the same reason.
         let field = ui.add(egui::TextEdit::singleline(&mut self.link).password(true).desired_width(280.0));
         self.link_taken &= !field.changed();
-        let mut save = ui.button("保存链接").clicked();
+        let mut save = ui.button(say("保存链接")).clicked();
         if save {
             let link = self.link.trim().trim_end_matches('/').to_owned();
             // Two workers on one farm would get in each other's way.
@@ -750,7 +783,7 @@ impl FarmView {
             }
         }
         if self.link_taken {
-            ui.colored_label(ALARM, "这个农场已经加过了");
+            ui.colored_label(ALARM, say("这个农场已经加过了"));
         }
         save
     }

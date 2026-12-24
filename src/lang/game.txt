@@ -1,0 +1,174 @@
+# What upgrades, pets, baits and things in the shop are good for
+菜长得快 | crops grow faster | 작물이 빨리 자람
+每茬多收 | more from each harvest | 수확할 때마다 더 많이
+动物产得快 | animals produce faster | 동물이 산물을 빨리 냄
+鱼卖得贵 | fish sell for more | 물고기를 비싸게 팔 수 있음
+订单给钱多 | orders pay more | 주문이 돈을 더 줌
+撒在长着的菜上，剩下的时间少三成，最多省 3 小时，一茬撒一次 | cuts the time left of a growing crop by 30%, at most by 3 hours, once for each crop | 자라는 작물에 뿌리면 남은 시간이 30% 줄어듦. 최대 3시간, 작물마다 한 번
+甩竿时用一个，稀有、史诗、传说的机会多一半 | one for each cast: 50% better chance of rare, epic and legendary fish | 던질 때 하나 사용. 희귀, 영웅, 전설 확률 50% 증가
+喂给动物，好感涨得多，一只一天一次 | animals like you more, once a day for each | 동물에게 주면 호감도가 크게 오름. 한 마리에 하루 한 번
+房子门口两排花 | two rows of flowers at the door | 집 앞의 꽃 두 줄
+立在路边，天黑了会亮 | stands by the road and lights up at night | 길가에 서 있고 어두워지면 켜짐
+摆在海滩边 | stands at the beach | 바닷가에 놓음
+菜地边上转个不停 | keeps turning next to the field | 밭 옆에서 쉬지 않고 돌아감
+钓到稀有、史诗、传说的机会多 {#}% | {}% better chance of rare, epic and legendary fish | 희귀, 영웅, 전설 물고기 확률 {}% 증가
+收菜多收 {#}% | {}% more from each harvest | 수확량 {}% 증가
+扫一坨屎多得 {#} 袋肥料 | {} more bag(s) of fertilizer for each poop | 똥을 치울 때마다 비료 {}봉지 추가
+每天多钓 {#} 竿 | {} more cast(s) a day | 하루 낚시 {}번 추가
+来偷菜的人有 {#}% 的机会被扎 | thieves get stung with a chance of {}% | 서리꾼이 찔릴 확률 {}%
+叼回来的东西多 {#}% | brings back {}% more | 물어 오는 것이 {}% 늘어남
+动物产双份的机会多 {#}% | {}% better chance of double products | 산물이 두 배로 나올 확률 {}% 증가
+少见的鱼多八成，稀有的多三成 | 80% more uncommon and 30% more rare fish | 고급 물고기 80%, 희귀 물고기 30% 증가
+钓不到垃圾，鱼更重更值钱 | no junk, and fish are heavier and worth more | 잡동사니가 안 걸리고, 물고기가 더 무겁고 비쌈
+史诗和传说多八成，鱼王更容易来 | 80% more epic and legendary fish, and king fish come more easily | 영웅과 전설 80% 증가, 왕 물고기가 더 잘 나타남
+咬钩后能多等 {#} 秒 | {} s more time after a bite | 입질 뒤 {}초 더 여유
+溜鱼更好拉，3 级起鱼王一轮扣两下 | big fish are easier to land. From level 3 on, each round counts twice for king fish | 대어를 끌어올리기 쉬워짐. 레벨 3부터 왕 물고기는 한 번에 두 칸씩 줄어듦
+稀有、史诗、传说多 {#}% | {}% more rare, epic and legendary fish | 희귀, 영웅, 전설 물고기 {}% 증가
+体力上限 +{#} | energy limit +{} | 최대 체력 +{}
+氧气多 {#} 秒 | {} s more oxygen | 산소 {}초 추가
+
+# Daily tasks
+交 {#} 张订单 | deliver {} order(s) | 주문 {}건 납품
+往货船装 {#} 箱货 | load {} crate(s) on the ship | 화물선에 {}상자 싣기
+捡 {#} 样野货 | gather {} wild find(s) | 야생 재료 {}개 줍기
+收 {#} 份牧场产物 | collect {} ranch product(s) | 목장 산물 {}개 거두기
+钓 {#} 条鱼 | catch {} fish | 물고기 {}마리 낚기
+抓到 {#} 只虫 | catch {} bug(s) | 곤충 {}마리 잡기
+做好 {#} 样加工品 | make {} goods | 가공품 {}개 만들기
+收 {#} 个菜 | harvest {} crop(s) | 작물 {}개 수확
+在矿洞敲 {#} 块石头 | break {} stone(s) in the mine | 광산에서 돌 {}개 깨기
+
+# What the game answers in the field
+收了 {} | got {} | {} 거둠
+升到 {#} 级，奖励 {#} 金币 | reached level {}, {} gold as a reward | 레벨 {} 달성, 보상 {}골드
+这茬催到头了 | this crop cannot go any faster | 이 작물은 더 앞당길 수 없음
+升到 {#} 级 | reached level {} | 레벨 {} 달성
+开了第 {#} 块地 | opened plot {} | {}번째 밭 개간함
+种下 {#} 块{} | planted {2} on {1} plot(s) | {1}칸에 {2} 심음
+种子 {#} 金币 | seeds {} gold | 씨앗 {}골드
+浇了 {#} 块地 | watered {} plot(s) | 밭 {}칸에 물 줌
+快了两成 | 20% faster | 20% 빨라짐
+给 {#} 块地施了肥 | fertilized {} plot(s) | 밭 {}칸에 비료 줌
+快了三成 | 30% faster | 30% 빨라짐
+捡到一个{} | found a(n) {} | {} 주움
+扫了 {#} 坨 | swept up {} | {}덩이 치움
+得到{} | got {} | {} 얻음
+农场暂时连不上，过一会儿再试 | the farm cannot be reached right now, try again in a while | 지금은 농장에 연결할 수 없음, 잠시 후 다시 시도
+
+# At the neighbors
+从 {=} 家偷了 {#} 个{} | {3} ×{2} from {1} | {1} 농장에서 {3} {2}개
+被 {=} 家的看门狗咬住 | bitten by the watchdog of {} | {} 농장의 경비견에게 물림
+被 {=} 家的{}扎了 | stung by the {2} of {1} | {} 농장의 {}에게 찔림
+这次什么都没偷到 | got nothing this time | 이번에는 빈손
+这块地偷不了 | cannot steal from this plot | 이 밭은 서리할 수 없음
+剩下的不能再偷了 | the rest has to stay | 남은 것은 더 가져갈 수 없음
+已经被偷过好几回了 | it was robbed several times already | 이미 여러 번 서리당함
+帮{=}的{}浇了水 | watered {2} of {1} | {}의 {}에 물 줌
+这块地帮不了 | cannot help with this plot | 이 밭은 도울 수 없음
+这一茬已经有人帮过了 | somebody already helped with this crop | 이번 작물은 이미 누가 도와줌
+今天申请得够多了，明天再来 | enough requests for today, try again tomorrow | 오늘은 신청을 충분히 했으니 내일 다시
+申请发给 {=} 了 | request sent to {} | {}에게 신청 보냄
+和 {=} 成了好友 | {} is a friend now | {}과/와 친구가 됨
+今天已经在这家拉过了 | there is one from you today already | 오늘 이 집에는 이미 쌈
+在{=}家拉了一坨 | left one at {} | {}네 집에 한 덩이 쌈
+
+# In the shop and at the market
+买了 {#} 个{} | bought {2} ×{1} | {2} {1}개 구매함
+买了 {#} 份{} | bought {2} ×{1} | {2} {1}개 구매함
+买了 {=} 的 {#} 个{} | bought {3} ×{2} from {1} | {1}에게서 {3} {2}개 구매함
+买了{} | bought {} | {} 구매함
+给稻草人换上了 | the scarecrow wears it now | 허수아비에게 입힘
+花了 {#} 金币 | for {} gold | {}골드 씀
+摆上了{} | put up {} | {} 놓음
+养了一条看门狗 | got a watchdog | 경비견을 들임
+小偷有 {#}% 的机会被咬住 | thieves get bitten with a chance of {}% | 서리꾼이 물릴 확률 {}%
+卖了 {#} 样东西 | sold {} thing(s) | 물건 {}개 판매함
+卖给 {=} {#} 个{} | sold {3} ×{2} to {1} | {1}에게 {3} {2}개 판매함
+卖给 {=} {#} 个{}，到手 {#} 金币 | sold {3} ×{2} to {1}, {4} gold after the fee | {1}에게 {3} {2}개 판매함, 실수령 {4}골드
+挂出去了 | posted | 올림
+收 {#} 个{} | buying {2} ×{1} | {2} {1}개 구매
+一个 {#} 金币 | {} gold each | 개당 {}골드
+先押 {#} 金币 | {} gold as a deposit | 보증금 {}골드
+不收{}了 | no longer buying {} | {} 구매를 그만둠
+退回 {#} 金币 | {} gold returned | {}골드 돌려받음
+摆出去 {#} 个{} | put out {2} ×{1} | {2} {1}개 내놓음
+{#} 个{}收回仓库了 | {2} ×{1} back in the barn | {2} {1}개를 창고로 회수함
+
+# Orders, the ship and the guild
+交了{}的单子 | delivered the order for {} | {} 주문을 납품함
+交了{}的加工单 | delivered the workshop order for {} | {} 가공 주문을 납품함
+拿到 {#} 金币 | got {} gold | {}골드 받음
+这单不做了 | dropped this order | 이 주문은 그만둠
+下一单 {#} 分钟后来 | the next one comes in {} min | 다음 주문은 {}분 후에 옴
+装好一箱{} | loaded a crate of {} | {} 한 상자 실음
+船长付了 {#} 金币 | the captain paid {} gold | 선장이 {}골드 지급
+交了 {#} 个{} | gave {2} ×{1} | {2} {1}개 납품함
+当场拿 {#} 金币 | got {} gold right away | 바로 {}골드 받음
+
+# Animals and pets
+喂了 {#} 只 | fed {} | {}마리 먹임
+喂了 {#} 份零食 | gave {} treat(s) | 간식 {}개 줌
+摸了 {#} 只 | petted {} | {}마리 쓰다듬음
+摸了摸{} | petted {} | {} 쓰다듬음
+买了一只公{} | bought a male {} | {} 수컷 구매함
+买了一只母{} | bought a female {} | {} 암컷 구매함
+记得喂{} | remember to give it {} | {} 주는 것 잊지 말기
+卖掉了{} | sold {} | {} 판매함
+拿回 {#} 金币 | got {} gold back | {}골드 돌려받음
+开了第 {#} 个栏位 | opened pen {} | {}번째 우리 추가함
+两只{}配上了 | {} pair mated | {} 두 마리 교배함
+{#} 小时后生 | young after {}h | {}시간 후 출산
+{#}星公{}幼崽住进牧场了 | a young male {2} of {1} star(s) moved to the ranch | 별 {}개 새끼 {} 수컷이 목장에 들어옴
+{#}星母{}幼崽住进牧场了 | a young female {2} of {1} star(s) moved to the ranch | 별 {}개 새끼 {} 암컷이 목장에 들어옴
+能陪你 {#} 天 | stays for {} day(s) | {}일 동안 함께함
+{#}星公{}幼崽送走了 | gave away a young male {2} of {1} star(s) | 별 {}개 새끼 {} 수컷을 보냄
+{#}星母{}幼崽送走了 | gave away a young female {2} of {1} star(s) | 별 {}개 새끼 {} 암컷을 보냄
+{}到家了 | {} is home | {}이/가 집에 옴
+正跟着你 | and follows you | 따라다니는 중
+{}叼回来 {} | {} brought back {} | {}이/가 {} 물어 옴
+{}叼回来 | brought back by the {} | {}이/가 물어 옴
+
+# The workshop and upgrades
+开始做{} | started to make {} | {} 만들기 시작함
+加工坊多了一个台子 | the workshop has one more bench | 가공소에 작업대가 하나 늘어남
+现在能同时做 {#} 样 | now makes {} things at once | 이제 {}가지를 함께 만들 수 있음
+{}升到 {#} 级 | {} reached level {} | {} 레벨 {} 달성
+{}练到第 {#} 级 | {} trained to level {} | {} 훈련으로 레벨 {} 달성
+鱼竿 | fishing rod | 낚싯대
+挑了{} | picked {} | {} 선택함
+用 {} 解锁了{} | unlocked {2} with {1} | {}으로/로 {} 잠금 해제
+{}碎片 {#} | {} shards ×{} | {} 조각 {}개
+万能碎片 {#} | wild shards ×{} | 만능 조각 {}개
+万能碎片 +{#} | {} wild shard(s) | 만능 조각 {}개
+
+# Fishing
+收晚了 | too late | 너무 늦음
+鱼把饵吃了跑了 | the fish took the bait and got away | 물고기가 미끼만 먹고 달아남
+这一竿已经收过了 | this cast was already reeled in | 이미 거둔 낚시임
+钓上来一个{}…… | pulled up a(n) {}… | {} 낚음…
+钓到{}的{} | caught a(n) {} {} | {} {} 낚음
+卖了 {#} 金币 | sold for {} gold | {}골드에 판매
+卖了 {#} 金 | sold for {} gold | {}골드에 판매
+放进仓库了 | put into the barn | 창고에 넣음
+只记分 | only for points | 점수만 기록
+图鉴新收录 | new in the fish book | 도감에 새로 등록
+破纪录 | new record | 신기록
+{}图鉴新收录 | {}, new in the fish book | {}, 도감에 새로 등록
+{}破纪录 | {}, new record | {}, 신기록
+{}+{#} 分 | {}, {} points | {}, {}점
+记 {#} 分 | {} points | {}점
+{} {} {#} kg | {} {} {} kg | {} {} {} kg
+{}鱼王 {} | {2}, king of the {1} | {}의 왕 {}
+{}鱼王 {} 拉上来了 | landed {2}, king of the {1} | {}의 왕 {} 끌어올림
+完成悬赏 | bounty done | 현상금 달성
+
+# Rewards
+任务完成 | task done | 임무 완료
+领到了 | claimed | 받음
+签到第 {#} 天 | check-in day {} | 출석 {}일째
+拿到 {} | got {} | {} 받음
+{}第 {#} 档 | {}, tier {} | {} {}단계
+集齐 {#} 个英雄 | {} heroes collected | 영웅 {}명 모음
+{}集齐了 | {} complete | {} 모두 모음
+博物馆送你 {#} 金币 | the museum gives you {} gold | 박물관이 {}골드를 줌
+{} 等 {#} 件 | {} and more, {} in all | {} 등 {}개

@@ -2,6 +2,7 @@
 
 use crate::autos::Auto;
 use crate::bot::{now, Config, Crop, Neighbor, Shared, AUTO_CROP, STEAL_PAUSE};
+use crate::lang::{go_on, say};
 use crate::menu::{minutes_text, Choice, Fold, Kind, Request, Row};
 use crate::thefts::{self, Theft};
 use crate::theme::{bold, regular, *};
@@ -67,13 +68,13 @@ fn break_line(job: &mut LayoutJob, range: Range<usize>) {
     job.text.replace_range(range, "\n");
 }
 
-/// Text that takes as many lines as it needs.
-pub fn paragraph(ui: &mut Ui, text: impl Into<String>, font: FontId, color: Color32) {
-    let galley = layout(ui, LayoutJob::simple(text.into(), font, color, ui.available_width()));
+/// Text that takes as many lines as it needs, in the language of the window.
+pub fn paragraph(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
+    let galley = layout(ui, LayoutJob::simple(say(text), font, color, ui.available_width()));
     ui.label(galley);
 }
 
-pub fn note(ui: &mut Ui, text: impl Into<String>) {
+pub fn note(ui: &mut Ui, text: &str) {
     paragraph(ui, text, regular(SMALL), MUTED);
 }
 
@@ -82,7 +83,7 @@ pub fn heading(ui: &mut Ui, title: &str) {
     if ui.cursor().top() > ui.max_rect().top() + 1.0 {
         ui.add_space(22.0);
     }
-    ui.label(RichText::new(title).font(bold(TITLE)));
+    ui.label(RichText::new(say(title)).font(bold(TITLE)));
     let (plank, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
     ui.painter().rect_filled(plank, 0.0, WOOD);
     ui.add_space(4.0);
@@ -120,12 +121,13 @@ pub fn columns(ui: &mut Ui, most: usize, least_width: f32, add: impl FnOnce(&mut
 
 /// A switch with its name and a note, which take as many lines as they need. Returns true when it was flipped.
 pub fn switch(ui: &mut Ui, on: &mut bool, name: &str, note: &str) -> bool {
+    let (name, note) = (say(name), say(note));
     let width = ui.available_width();
     let mut words = LayoutJob::default();
-    words.append(name, 0.0, TextFormat::simple(bold(BODY), INK));
+    words.append(&name, 0.0, TextFormat::simple(bold(BODY), INK));
     if !note.is_empty() {
         words.append("  ", 0.0, TextFormat::simple(regular(BODY), INK));
-        words.append(note, 0.0, TextFormat::simple(regular(SMALL), MUTED));
+        words.append(&note, 0.0, TextFormat::simple(regular(SMALL), MUTED));
     }
     words.wrap.max_width = (width - SWITCH.x - SWITCH_GAP).max(40.0);
     let words = layout(ui, words);
@@ -179,33 +181,39 @@ fn crop_choice(ui: &mut Ui, config: &mut Config, crops: &[Crop], level: i64) -> 
         None if config.crop == AUTO_CROP => open().next().map_or("自动".into(), |best| format!("自动（{}）", best.name)),
         None => "请选择".into(),
     };
-    ui.horizontal(|ui| {
-        ui.add_space(SWITCH.x + SWITCH_GAP);
-        ComboBox::from_id_salt("crop").width(110.0).selected_text(selected).show_ui(ui, |ui| {
-            changed |= ui.selectable_value(&mut config.crop, AUTO_CROP.into(), "自动，哪种赚得多种哪种").changed();
+    below_switch(ui, |ui| {
+        ComboBox::from_id_salt("crop").width(110.0).selected_text(say(&selected)).show_ui(ui, |ui| {
+            changed |= ui.selectable_value(&mut config.crop, AUTO_CROP.into(), say("自动，哪种赚得多种哪种")).changed();
             for crop in open() {
                 let label = format!("{}   每分钟 {:.2} 金币", crop.name, crop.rate);
-                changed |= ui.selectable_value(&mut config.crop, crop.id.clone(), label).changed();
+                changed |= ui.selectable_value(&mut config.crop, crop.id.clone(), say(&label)).changed();
             }
         });
-        ui.label(RichText::new("没有别的要种时种它").size(SMALL).color(MUTED));
+        ui.add(Label::new(RichText::new(say("没有别的要种时种它")).size(SMALL).color(MUTED)).extend());
     });
     changed
+}
+
+/// What belongs to a switch, level with its words. What does not fit into the line goes below.
+fn below_switch(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_space(SWITCH.x + SWITCH_GAP);
+        ui.horizontal_wrapped(add);
+    });
 }
 
 /// The shortest and the longest pause between two thefts, to type or to drag. Returns true when a change is finished.
 fn steal_pause(ui: &mut Ui, config: &mut Config) -> bool {
     let mut finished = false;
-    ui.horizontal(|ui| {
-        ui.add_space(SWITCH.x + SWITCH_GAP);
-        ui.label("每偷一块，等");
+    below_switch(ui, |ui| {
+        ui.add(Label::new(say("每偷一块，等")).extend());
         for i in 0..2 {
             if i == 1 {
-                ui.label("到");
+                ui.label(go_on("到"));
             }
             let field = DragValue::new(&mut config.steal_pause[i]).range(STEAL_PAUSE).speed(0.2).max_decimals(1);
             let field = field.custom_formatter(|seconds, _| seconds.to_string()).update_while_editing(false);
-            let field = ui.add(field).on_hover_text("点一下输入，或者左右拖");
+            let field = ui.add(field).on_hover_text(say("点一下输入，或者左右拖"));
             if field.changed() {
                 // The other one moves along, so the longest pause is never shorter than the shortest.
                 let [least, most] = config.steal_pause;
@@ -213,7 +221,7 @@ fn steal_pause(ui: &mut Ui, config: &mut Config) -> bool {
             }
             finished |= field.drag_stopped() || field.changed() && !field.dragged();
         }
-        ui.label("秒");
+        ui.add(Label::new(go_on("秒")).extend());
     });
     finished
 }
@@ -232,21 +240,27 @@ pub fn part_rows(ui: &mut Ui, part: &str, rows: &[&Row], unfold: bool, busy: &[&
             Fold::Always => format!("名单，{} 人", folded.len()),
             _ => format!("现在做不了的 {} 项", folded.len()),
         };
-        egui::CollapsingHeader::new(RichText::new(title).color(MUTED)).id_salt(part).default_open(unfold).show_unindented(ui, |ui| {
+        egui::CollapsingHeader::new(RichText::new(say(&title)).color(MUTED)).id_salt(part).default_open(unfold).show_unindented(ui, |ui| {
             pressed = pressed.take().or(action_list(ui, &folded, names, |_| true, busy, confirm));
         });
     }
     pressed
 }
 
-fn one_line(ui: &Ui, text: &str, font: FontId) -> f32 {
+/// How wide a text is that stays on one line.
+pub fn one_line(ui: &Ui, text: &str, font: FontId) -> f32 {
     ui.painter().layout_no_wrap(text.to_owned(), font, INK).size().x
+}
+
+/// The name of a row in the language of the window.
+fn name_of(row: &Row) -> String {
+    if row.of_player { row.name.clone() } else { say(&row.name) }
 }
 
 /// The width of the names in a list, so that the details start at the same place in all rows.
 fn names_width(ui: &Ui, rows: &[&Row]) -> f32 {
     let most = ui.available_width() * NAMES_SHARE;
-    rows.iter().map(|row| one_line(ui, &row.name, bold(BODY))).filter(|width| *width <= most).fold(0.0, f32::max)
+    rows.iter().map(|row| one_line(ui, &name_of(row), bold(BODY))).filter(|width| *width <= most).fold(0.0, f32::max)
 }
 
 /// Draws rows with the buttons that `shown` picks. Returns the request of a button that was pressed, after its
@@ -293,9 +307,9 @@ fn action_row(
 ) -> Option<Request> {
     let asked_at = |request: &Request| confirm.as_ref().filter(|(asked, _)| asked == request).map(|(_, at)| *at);
     let label = |choice: &Choice| match &choice.request {
-        Some(request) if busy.contains(&request) => "正在做…".to_owned(),
-        Some(request) if asked_at(request).is_some() => format!("确定{}？", choice.label),
-        _ => choice.label.clone(),
+        Some(request) if busy.contains(&request) => say("正在做…"),
+        Some(request) if asked_at(request).is_some() => say(&format!("确定{}？", choice.label)),
+        _ => say(&choice.label),
     };
     let buttons: Vec<_> = row.choices.iter().filter(|c| shown(c)).map(|c| (c, label(c), c.request.as_ref().and_then(asked_at))).collect();
 
@@ -303,9 +317,11 @@ fn action_row(
     let (width, gap) = (ui.available_width(), ui.spacing().item_spacing.x);
     let padding = ui.spacing().button_padding.x * 2.0;
     let taken: f32 = buttons.iter().map(|(_, label, _)| one_line(ui, label, regular(BODY)) + padding + gap + 2.0).sum();
-    let own_name = one_line(ui, &row.name, bold(BODY));
+    let title = name_of(row);
+    let own_name = one_line(ui, &title, bold(BODY));
     let name = own_name.max(names) + gap;
-    let detail = |room: f32| layout(ui, LayoutJob::simple(row.detail.clone(), regular(BODY), MUTED, room.max(40.0)));
+    let words = say(&row.detail);
+    let detail = |room: f32| layout(ui, LayoutJob::simple(words.clone(), regular(BODY), MUTED, room.max(40.0)));
     let (beside, alone) = (detail(width - taken - name), detail(width - name));
     let squeezed = width - taken - name < DETAIL_WIDTH.min(alone.size().x) || beside.rows.len() > alone.rows.len() + 1;
     let below = !buttons.is_empty() && squeezed;
@@ -339,7 +355,7 @@ fn action_row(
     };
     let height = detail.size().y.max(28.0);
     let mut draw_text = |ui: &mut Ui| {
-        ui.label(RichText::new(&row.name).font(bold(BODY)));
+        ui.label(RichText::new(&title).font(bold(BODY)));
         ui.add_space(name - gap - own_name);
         ui.add(Label::new(detail.clone()));
     };
@@ -380,7 +396,9 @@ pub fn neighbors(ui: &mut Ui, shared: &mut Shared, help: &[Request]) -> (bool, O
         target(b.0, b.1).cmp(&target(a.0, a.1)).then(time(a.0).total_cmp(&time(b.0)))
     });
 
-    let widths = [38.0, 24.0, 118.0, 36.0, if help.is_empty() { 0.0 } else { 78.0 }];
+    let words = [("狗", SMALL), ("有", BODY), ("无", BODY)].map(|(text, size)| one_line(ui, &say(text), regular(size)));
+    let dog = words.into_iter().fold(24.0, f32::max).ceil();
+    let widths = [38.0, dog, 118.0, 36.0, if help.is_empty() { 0.0 } else { 78.0 }];
     let gap = ui.spacing().item_spacing.x;
     let taken: f32 = widths.iter().filter(|w| **w > 0.0).map(|w| w + gap).sum();
     let wide = (ui.available_width() - 20.0 - taken).max(80.0);
@@ -405,7 +423,7 @@ pub fn neighbors(ui: &mut Ui, shared: &mut Shared, help: &[Request]) -> (bool, O
             });
         });
     };
-    let head = |text: &str| RichText::new(text).size(SMALL).color(MUTED);
+    let head = |text: &str| RichText::new(say(text)).size(SMALL).color(MUTED);
     let (mut changed, mut pressed) = (false, None);
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -416,22 +434,22 @@ pub fn neighbors(ui: &mut Ui, shared: &mut Shared, help: &[Request]) -> (bool, O
         });
         for (i, (n, listed)) in farms.into_iter().enumerate() {
             let next = if n.stealable > 0 {
-                RichText::new(format!("现在 {} 块", n.stealable)).font(bold(BODY))
+                RichText::new(say(&format!("现在 {} 块", n.stealable))).font(bold(BODY))
             } else if let Some(time) = free_at(next_free, n) {
-                RichText::new(format!("{}后", minutes_text(minutes_until(time).max(1))))
+                RichText::new(say(&format!("{}后", minutes_text(minutes_until(time).max(1)))))
             } else {
-                RichText::new("暂时没有").color(MUTED)
+                RichText::new(say("暂时没有")).color(MUTED)
             };
             let fill = match (target(n, listed), i % 2) {
                 (true, _) => GOLD,
                 (false, 0) => SHADE,
                 _ => SURFACE,
             };
-            let dog = RichText::new(if n.dog { "有" } else { "无" });
+            let dog = RichText::new(say(if n.dog { "有" } else { "无" }));
             line(ui, fill, [RichText::new(&n.label), RichText::new(n.level.to_string()), dog, next], &mut |ui, i| {
                 if i == 3 {
                     let mut never = listed;
-                    if ui.checkbox(&mut never, "").on_hover_text(format!("不偷 {}", n.label)).changed() {
+                    if ui.checkbox(&mut never, "").on_hover_text(say(&format!("不偷 {}", n.label))).changed() {
                         changed = true;
                         if never {
                             never_steal.insert(n.pid.clone());
@@ -441,7 +459,7 @@ pub fn neighbors(ui: &mut Ui, shared: &mut Shared, help: &[Request]) -> (bool, O
                     }
                 } else if let Some(request) = help.iter().find(|r| r.body["pid"] == n.pid.as_str()) {
                     let busy = requests.contains(request);
-                    let button = Button::new(if busy { "正在做…" } else { "帮浇水" }).small();
+                    let button = Button::new(say(if busy { "正在做…" } else { "帮浇水" })).small();
                     if ui.add_enabled(!busy, button).clicked() {
                         pressed = Some(request.clone());
                     }
@@ -493,20 +511,20 @@ pub fn stolen_goods(ui: &mut Ui, thefts: &[Theft]) {
         list.extend(day.chunk_by(together).rev().enumerate().map(|(i, thefts)| Line::Thefts(thefts, i % 2 == 0)));
     }
 
-    note(ui, format!("一共偷成 {}。被咬和没偷到的不算", thefts::total(thefts)));
+    note(ui, &format!("一共偷成 {}。被咬和没偷到的不算", thefts::total(thefts)));
     ui.add_space(4.0);
     lines(ui, &list, |line, width| match line {
         Line::Day(day, total) => {
-            let total = RichText::new(total).size(SMALL).color(MUTED);
-            (SURFACE, vec![(RichText::new(day).font(bold(BODY)), 100.0, Align::Min), (total, width - 100.0, Align::Min)])
+            let total = RichText::new(say(total)).size(SMALL).color(MUTED);
+            (SURFACE, vec![(RichText::new(say(day)).font(bold(BODY)), 100.0, Align::Min), (total, width - 100.0, Align::Min)])
         }
         Line::Thefts(thefts, shaded) => {
             let (theft, count) = (&thefts[0], thefts.iter().map(|t| t.count).sum::<i64>());
             let plots = if thefts.len() > 1 { format!("{} 块地", thefts.len()) } else { String::new() };
             let cells = vec![
                 (RichText::new(&theft.time).color(MUTED), 60.0, Align::Min),
-                (RichText::new(format!("{} ×{count}", theft.crop)), 130.0, Align::Min),
-                (RichText::new(plots).color(MUTED), 70.0, Align::Min),
+                (RichText::new(say(&format!("{} ×{count}", theft.crop))), 130.0, Align::Min),
+                (RichText::new(say(&plots)).color(MUTED), 70.0, Align::Min),
                 (RichText::new(&theft.from), width - 260.0, Align::Min),
             ];
             (if *shaded { SHADE } else { SURFACE }, cells)
@@ -533,7 +551,7 @@ pub fn activity(ui: &mut Ui, shared: &Shared) {
         let (day, time, text) = read_entry(entry);
         if day != shown {
             shown = day;
-            ui.label(RichText::new(thefts::day_name(day, now() as i64)).font(bold(SMALL)));
+            ui.label(RichText::new(say(&thefts::day_name(day, now() as i64))).font(bold(SMALL)));
         }
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(Vec2::new(CLOCK_WIDTH, 18.0), Layout::left_to_right(Align::Min), |ui| {
@@ -550,6 +568,6 @@ pub fn latest(ui: &mut Ui, shared: &Shared) {
     let Some((_, time, text)) = shared.log.front().map(|entry| read_entry(entry)) else { return };
     ui.horizontal(|ui| {
         ui.label(RichText::new(time).size(SMALL).color(MUTED));
-        ui.add(Label::new(RichText::new(text).size(SMALL).color(entry_color(text))).truncate());
+        ui.add(Label::new(RichText::new(say(text)).size(SMALL).color(entry_color(text))).truncate());
     });
 }

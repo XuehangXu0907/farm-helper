@@ -70,6 +70,8 @@ pub enum Fold {
 
 pub struct Row {
     pub name: String,
+    /// The name is the one of a player, which is the same in every language.
+    pub of_player: bool,
     pub detail: String,
     pub choices: Vec<Choice>,
     pub fold: Fold,
@@ -143,7 +145,7 @@ pub fn act(name: impl Into<String>, body: Value) -> Request {
 }
 
 fn row(name: impl Into<String>, detail: impl Into<String>, choices: Vec<Choice>) -> Row {
-    Row { name: name.into(), detail: detail.into(), choices, fold: Fold::Never }
+    Row { name: name.into(), of_player: false, detail: detail.into(), choices, fold: Fold::Never }
 }
 
 fn offer(name: impl Into<String>, detail: impl Into<String>, choices: Vec<Choice>) -> Row {
@@ -616,7 +618,7 @@ impl Lister<'_> {
                 (None, count) => ask(label(count), market::sale(self.catalog, want, count)),
             };
             let detail = format!("要{}，商店 {shop}，你有 {has} 个", priced(want));
-            others.push((good.is_none(), offer(text(&want["name"]), detail, vec![choice])));
+            others.push((good.is_none(), Row { of_player: true, ..offer(text(&want["name"]), detail, vec![choice]) }));
         }
         others.sort_by_key(|(bad, _)| *bad);
         rows.extend(others.into_iter().map(|(_, row)| row));
@@ -1041,7 +1043,9 @@ impl Lister<'_> {
         if self.config.friends && left > 0 && !friends::has_room(friends) {
             now += &format!("。不再主动加人，剩下的 {left} 个位子留给你自己用");
         }
-        let about = |person: &Value, what: &str, choices| row(friends::who(person), format!("{} 级，{what}", number(&person["level"])), choices);
+        let about = |person: &Value, what: &str, choices| {
+            Row { of_player: true, ..row(friends::who(person), format!("{} 级，{what}", number(&person["level"])), choices) }
+        };
         let accept = |person| when(count < most, can(Auto::Friends, "同意", friends::request("accept", person)));
         let mut rows = vec![row("现在", now, vec![])];
         let poops = number(&self.me["poop_left"]);
@@ -1073,7 +1077,7 @@ impl Lister<'_> {
         let mut rows = vec![row("所有邻居", format!("今天还能帮 {left} 次"), vec![around])];
         rows.extend(list(&self.game["neighbors"]).map(|n| {
             let button = when(left > 0, option("帮浇水", water(&n["pid"])));
-            offer(text(&n["farm_name"]), format!("{} 级", number(&n["level"])), vec![button])
+            Row { of_player: true, ..offer(text(&n["farm_name"]), format!("{} 级", number(&n["level"])), vec![button]) }
         }));
         rows
     }

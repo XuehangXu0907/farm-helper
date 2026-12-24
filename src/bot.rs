@@ -335,6 +335,11 @@ pub fn saved_farms() -> Vec<usize> {
     slots
 }
 
+/// Whether the app ever looked after a farm here.
+pub fn was_used() -> bool {
+    (0..MAX_FARMS).any(|slot| config_file(slot).exists() || log_file(slot).exists())
+}
+
 /// A place for one more farm. Skips old logs, so two farms never share one.
 pub fn free_slot(used: &[usize]) -> Option<usize> {
     let free = |slot: &usize| !used.contains(slot) && !config_file(*slot).exists();

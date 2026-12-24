@@ -2,6 +2,7 @@
 
 use super::parts::{heading, paragraph, switch};
 use crate::bot::now;
+use crate::lang::say;
 use crate::theme::{regular, *};
 use crate::thefts::{day_name, local};
 use crate::update::{Stage, Updates, RELEASES, VERSION};
@@ -11,7 +12,7 @@ use eframe::egui::{self, Ui};
 pub fn show(ui: &mut Ui, updates: &Updates) -> Result<(), String> {
     let (stage, mut auto, hurry) = (updates.stage(), updates.is_auto(), updates.in_a_hurry());
     heading(ui, &format!("版本 {VERSION}"));
-    paragraph(ui, words(&stage, auto, hurry), regular(BODY), if matches!(stage, Stage::Failed(_)) { ALARM } else { INK });
+    paragraph(ui, &words(&stage, auto, hurry), regular(BODY), if matches!(stage, Stage::Failed(_)) { ALARM } else { INK });
     let mut saved = Ok(());
     if switch(ui, &mut auto, "自动更新", "有新版就自己下载，在不打扰你的时候换上。农场会先做完手上的事") {
         saved = updates.set_auto(auto);
@@ -19,12 +20,12 @@ pub fn show(ui: &mut Ui, updates: &Updates) -> Result<(), String> {
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         match &stage {
-            Stage::Latest(_) | Stage::Failed(_) if ui.button("检查更新").clicked() => updates.look(),
-            Stage::Found(release) if ui.button(format!("更新到 {}", release.version)).clicked() => updates.take(),
-            Stage::Ready(_) if !hurry && ui.button("现在换上").clicked() => updates.take(),
+            Stage::Latest(_) | Stage::Failed(_) if ui.button(say("检查更新")).clicked() => updates.look(),
+            Stage::Found(release) if ui.button(say(&format!("更新到 {}", release.version))).clicked() => updates.take(),
+            Stage::Ready(_) if !hurry && ui.button(say("现在换上")).clicked() => updates.take(),
             _ => {}
         }
-        if ui.button("更新说明").clicked() {
+        if ui.button(say("更新说明")).clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(RELEASES));
         }
     });

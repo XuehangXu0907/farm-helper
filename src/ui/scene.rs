@@ -2,6 +2,7 @@
 
 use super::parts::minutes_until;
 use crate::bot::{now, Plot, Shared};
+use crate::lang::{language, say, Language};
 use crate::menu::{grouped, minutes_text, Place};
 use crate::theme::{self, bold, regular, *};
 use eframe::egui::text::{LayoutJob, TextWrapping};
@@ -9,16 +10,18 @@ use eframe::egui::{self, Align2, Color32, Painter, Rect, Sense, Stroke, StrokeKi
 
 const MARGIN: f32 = 14.0;
 const GAP: f32 = 10.0;
-const LEAST_WIDTH: f32 = 190.0; // Of a bed, a pen or a machine
 const MOST_COLUMNS: usize = 6;
 const PLANT_ROW: f32 = 37.0;
 const PLACE_HEIGHT: f32 = 52.0;
 const INSET: f32 = 10.0; // Of the texts from the edge of their bed, pen or machine
+const LEAST_NAME: f32 = 12.0; // The smallest letters of a long name
 const PICTURE_WIDTH: std::ops::RangeInclusive<f32> = 46.0..=52.0; // For the animal or the machine at the left
 
 pub fn farm(ui: &mut Ui, shared: &Shared) {
     let room = ui.available_width() - 2.0 * MARGIN;
-    let columns = (((room + GAP) / (LEAST_WIDTH + GAP)) as usize).clamp(1, MOST_COLUMNS);
+    // Of a bed, a pen or a machine. Names are longer in the other languages.
+    let least_width = if language() == Language::Chinese { 190.0 } else { 215.0 };
+    let columns = (((room + GAP) / (least_width + GAP)) as usize).clamp(1, MOST_COLUMNS);
     let width = (room + GAP) / columns as f32 - GAP;
     let bed_rows = shared.plots.len().div_ceil(columns);
     let plant_rows = if bed_rows > 2 { 1 } else { 2 };
@@ -43,10 +46,10 @@ pub fn farm(ui: &mut Ui, shared: &Shared) {
     if let Some((price, level)) = shared.next_plot.filter(|_| shared.plots.len() % columns > 0) {
         let rect = spot(shared.plots.len(), 0.0, bed_height);
         painter.rect_filled(rect, 0.0, GRASS_DARK);
-        painter.text(rect.center() - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "下一块地", bold(BODY), INK);
+        painter.text(rect.center() - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, say("下一块地"), bold(BODY), INK);
         let price = format!("{} 金币", grouped(price));
         let text = if level > shared.level { format!("{level} 级可开，{price}") } else { price };
-        painter.text(rect.center() + Vec2::new(0.0, 11.0), Align2::CENTER_CENTER, text, regular(SMALL), INK);
+        painter.text(rect.center() + Vec2::new(0.0, 11.0), Align2::CENTER_CENTER, say(&text), regular(SMALL), INK);
     }
     let pens = shared.pens.iter().map(|pen| (pen, true));
     for (i, (place, is_pen)) in pens.chain(shared.machines.iter().map(|machine| (machine, false))).enumerate() {
@@ -69,11 +72,13 @@ fn grass(painter: &Painter, lawn: Rect) {
     }
 }
 
-/// A name at the left and a time at the right. A long name is cut off before the time.
+/// A name at the left and a time at the right. A long name gets smaller, and what is still too long is cut off.
 fn label(painter: &Painter, rect: Rect, name: &str, name_color: Color32, time: &str, time_color: Color32) {
     let time = painter.layout_no_wrap(time.to_owned(), regular(SMALL), time_color);
     let room = (rect.width() - time.size().x - 4.0).max(0.0);
-    let mut words = LayoutJob::simple_singleline(name.to_owned(), bold(BODY), name_color);
+    let width = painter.layout_no_wrap(name.to_owned(), bold(BODY), name_color).size().x;
+    let size = if width > room { (BODY * room / width).floor().max(LEAST_NAME) } else { BODY };
+    let mut words = LayoutJob::simple_singleline(name.to_owned(), bold(size), name_color);
     words.wrap = TextWrapping::truncate_at_width(room);
     let words = painter.layout_job(words);
     painter.galley(egui::pos2(rect.left(), rect.center().y - words.size().y / 2.0), words, name_color);
@@ -105,8 +110,9 @@ fn bed(ui: &Ui, painter: &Painter, rect: Rect, index: usize, plot: &Plot, name: 
         Some(name) if minutes < 1 => (name, "熟了".into(), GOLD),
         Some(name) => (name, minutes_text(minutes), Color32::WHITE),
     };
+    let (title, time) = (say(title), say(&time));
     let line = Rect::from_min_size(rect.min + Vec2::new(INSET, 7.0), Vec2::new(rect.width() - 2.0 * INSET, 24.0));
-    label(painter, line, title, Color32::WHITE, &time, time_color);
+    label(painter, line, &title, Color32::WHITE, &time, time_color);
     if let Some(crop) = &plot.crop {
         let growth = if minutes < 1 { 1.0 } else { progress(plot.planted_at, plot.ready_at).min(0.99) };
         let plants = ((rect.width() - 40.0) / 34.0).floor().max(1.0);
@@ -118,7 +124,7 @@ fn bed(ui: &Ui, painter: &Painter, rect: Rect, index: usize, plot: &Plot, name: 
             }
         }
     }
-    announce(ui, rect, ("bed", index), format!("第 {} 块地：{title} {time}", index + 1));
+    announce(ui, rect, ("bed", index), format!("{}: {title} {time}", say(&format!("第 {} 块地", index + 1))));
 }
 
 /// A fenced pen with its animal, or a machine with its fire. The bar shows how far it is.
@@ -136,6 +142,7 @@ fn pen_or_machine(ui: &Ui, painter: &Painter, rect: Rect, index: usize, place: &
         (false, Some(_)) => (place.name.as_str(), if is_pen { "能收了" } else { "做好了" }.into()),
         (false, None) => (place.name.as_str(), "还没喂".into()),
     };
+    let (name, time) = (say(name), say(&time));
     let picture = (rect.width() - 146.0).clamp(*PICTURE_WIDTH.start(), *PICTURE_WIDTH.end());
     let feet = rect.left_center() + Vec2::new(picture / 2.0 + 2.0, 14.0);
     if !is_pen {
@@ -144,7 +151,7 @@ fn pen_or_machine(ui: &Ui, painter: &Painter, rect: Rect, index: usize, place: &
         theme::animal(painter, feet, &place.id);
     }
     let words = Rect::from_min_max(rect.min + Vec2::new(picture, 8.0), egui::pos2(rect.right() - INSET, rect.top() + 30.0));
-    label(painter, words, name, ink, &time, if ready && !is_pen { GOLD } else { ink });
+    label(painter, words, &name, ink, &time, if ready && !is_pen { GOLD } else { ink });
     if let Some(ready_at) = place.ready_at {
         let track = Rect::from_min_size(egui::pos2(words.left(), rect.bottom() - 17.0), Vec2::new(words.width(), 5.0));
         painter.rect_filled(track, 0.0, if is_pen { GRASS_DARK } else { SOIL_DARK });
