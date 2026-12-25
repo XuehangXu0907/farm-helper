@@ -73,7 +73,7 @@ const PAGES: [(&str, [&[Part]; 2]); 10] = {
         ("订单", [&[Part("订单", &[Orders, SkipOrders])], &[Part("货船和公会", &[Club])]]),
         ("买卖", [&[Part("仓库", &[Sell])], &[Part("求购和摆摊", &[Market, SellWanted, Stall]), Part("商店", &[])]]),
         ("钓鱼", [&[Part("钓鱼", &[Fish, LandBigFish, Contest])], &[Part("鱼饵", &[])]]),
-        ("矿洞和潜水", [&[Part("矿洞", &[Mine, MineFood])], &[Part("潜水", &[Dive]), Part("挖宝", &[Treasure, TreasureJoin])]]),
+        ("矿洞和潜水", [&[Part("矿洞", &[Mine, MineFood])], &[Part("潜水", &[Dive]), Part("挖宝", &[Treasure])]]),
         ("邻居", [&[Part(NEIGHBORS, &[Steal, Help])], &[Part(menu::FRIENDS, &[Friends, Poop]), Part(THEFTS, &[])]]),
         ("奖励和升级", [&[Part("奖励", &[Rewards, Tasks, Donate])], &[Part("升级", &[Upgrade, Heroes, Gym])]]),
         ("收支", [&[Part(BALANCE, &[]), Part(EARNINGS, &[]), Part(SPENDING, &[])], &[Part(AMOUNTS, &[])]]),

@@ -564,13 +564,12 @@ mod tests {
     }
 
     /// Texts that are only looked for in the log or on the page of the game, or that get their other half before they are shown.
-    const NOT_SHOWN: [&str; 41] = [
+    const NOT_SHOWN: [&str; 40] = [
         "刚熟", "卖给", "卖给 ", "挖矿：{ate}从第 {first} 层挖到第 {} 层，{found}", "钓鱼：大鱼上钩了{hint}", " 金币", " 金", "先押 ", "退回 ",
         "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{}（得 {} 金币）{}", "卖了 ", " 拉上来了", "从 ", " 家偷了 ", " 个",
         "先给更赚的单", "今天的额度{limit}，{}恢复后交", "小", "一般", "赚头{small}，占 {:.0} 点额度只多赚 {gain:.0} 金币", "领奖励（",
         "全服交了 {}/{} 个，交满后发奖{share}", "买 {count} 份 ", "{}后{}", "再喂", "能收", "{}长大 {}/{}，{detail}", "{}在产房里", "放{}配 ",
-        "买母的 ", "买公的 ", "训练 ", "一共偷成 {}。被咬和没偷到的不算", "挖宝大赛：第 {rank} 名{prize}",
-        "挖了 {} 下，开了 {opened} 个宝箱（大 {big} 个，中 {mid} 个，小 {small} 个），得 {} 分{rank}", "下载", "桌面",
+        "买母的 ", "买公的 ", "训练 ", "一共偷成 {}。被咬和没偷到的不算", "挖宝大赛：第 {rank} 名{prize}", "下载", "桌面",
     ];
 
     #[test]
@@ -594,7 +593,7 @@ mod tests {
     }
 
     /// Lines of the log and of the pages, with names that nobody has.
-    const LINES: [(&str, &str, &str); 44] = [
+    const LINES: [(&str, &str, &str); 45] = [
         ("买肥料：买了 5 个肥料（25 金币）", "Buy fertilizer: bought fertilizer ×5 (25 gold)", "비료 구매: 비료 5개 구매함(25골드)"),
         ("买动物：买了一只母蚯蚓（27 金币），记得喂饲料", "Buy animal: bought a female earthworm (27 gold), remember to give it feed", "동물 구매: 지렁이 암컷 구매함(27골드), 사료 주는 것 잊지 말기"),
         ("买缺的货（羊毛 ×2，112 金币）：买了 小满 的 2 个羊毛，花了 112 金币", "Buy missing goods (wool ×2, 112 gold): bought wool ×2 from 小满, for 112 gold", "부족한 물건 구매(양털 2개, 112골드): 小满에게서 양털 2개 구매함, 112골드 씀"),
@@ -637,7 +636,8 @@ mod tests {
         ("配种（放金蛋，幼崽多一星）：两只锋喙鸟配上了，12 小时后生（用了一个金蛋，保证升一星）（花了 60 金币）", "Breed (with golden egg, one more star for the young): raptor pair mated, young after 12h (with a golden egg, one more star for sure, for 60 gold)", "교배(황금알 넣음, 새끼 별 하나 추가): 칼날부리 두 마리 교배함, 12시간 후 출산(황금알 사용, 별 하나 확실히 추가, 60골드 씀)"),
         ("拉屎 小满：这家地上已经够多了，等主人扫一扫", "Poop at 小满: there are enough here already, wait until the owner sweeps", "똥 싸기 小满: 여기는 이미 충분함, 주인이 치울 때까지 기다리기"),
         ("交订单：今天的订单交满了，明天再来", "Deliver order: no more orders today, try again tomorrow", "주문 납품: 오늘 주문은 다 냈으니 내일 다시"),
-        ("挖宝 312 分，第 4 名，还剩 5 分 11 秒", "Treasure: 312 points, place 4, 5 min 11 s left", "보물 312점, 4위, 5분 11초 남음"),
+        ("挖宝大赛进行中，还剩 5 分 11 秒", "Treasure contest running, 5 min 11 s left", "보물찾기 대회 진행 중, 5분 11초 남음"),
+        ("挖宝大赛：挖了 12 下，得 3 分", "Treasure contest: 12 digs, 3 points", "보물찾기 대회: 12번 팜, 3점"),
         ("已更新到 1.4.0", "Updated to 1.4.0", "1.4.0으로 업데이트함"),
     ];
 

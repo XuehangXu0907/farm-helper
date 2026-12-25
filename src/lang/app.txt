@@ -59,9 +59,7 @@
 自动潜水 | dive | 자동 잠수
 在后台打开网页真的去潜 | really dives on the farm page in the background | 백그라운드에서 농장 웹페이지를 열어 실제로 잠수
 挖宝大赛 | treasure contest | 보물찾기 대회
-每天一场，在岛上时不收菜不偷菜 | once a day. No harvesting or stealing while it is on the island | 하루 한 번. 섬에 있는 동안 수확과 서리는 안 함
-拿到参与奖就走 | only the prize for taking part | 참가상만 받기
-有分就有参与奖，挖到第一个宝箱就回来。关掉就整场都挖，争名次 | any points are enough for it, so the app goes home after the first chest. Off: it digs until the end for a better place | 점수만 있으면 받을 수 있어, 첫 상자를 찾으면 바로 돌아옴. 끄면 끝까지 파서 순위를 노림
+每天一场，挖到第一个宝箱就有参与奖，马上回来，不争名次。在岛上时不收菜不偷菜 | once a day. The first chest is enough for the prize for taking part, so the app goes home then and does not compete for a place. No harvesting or stealing while it is on the island | 하루 한 번. 첫 상자를 찾으면 참가상을 받을 수 있어 바로 돌아오고, 순위는 노리지 않음. 섬에 있는 동안 수확과 서리는 안 함
 偷菜 | steal | 서리
 菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷 | for 15 minutes only the owner can take ripe crops. After that it waits a random 1 to 5 seconds | 익은 뒤 15분은 주인만 거둘 수 있음. 그 뒤 1~5초를 무작위로 기다렸다가 서리
 帮邻居浇水 | water for neighbors | 이웃 밭 물주기
@@ -161,7 +159,6 @@
 上一场 | last | 지난 대회
 挖宝大赛马上开始 | the treasure contest is about to begin | 보물찾기 대회가 곧 시작됨
 挖宝大赛进行中 | treasure contest running | 보물찾기 대회 진행 중
-挖宝 {#} 分 | treasure: {} points | 보물 {}점
 还剩 {#} 分 {#} 秒 | {} min {} s left | {}분 {}초 남음
 挖了 {#} 下 | {} digs | {}번 팜
 开了 {#} 个宝箱 | opened {} chests | 보물 상자 {}개 엶

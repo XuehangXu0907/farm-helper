@@ -96,10 +96,8 @@ pub struct Config {
     pub fish: bool,
     pub land_big_fish: bool,
     pub contest: bool,
-    /// The daily contest on the island.
+    /// The daily contest on the island. The app only wants the prize that everybody gets for taking part.
     pub treasure: bool,
-    /// Goes home from it with the first points. They are enough for the prize that everybody gets for taking part.
-    pub treasure_join: bool,
     pub upgrade: bool,
     pub buy_plots: bool,
     pub claim_rewards: bool,
@@ -177,7 +175,6 @@ impl Default for Config {
             land_big_fish: false,
             contest: false,
             treasure: false,
-            treasure_join: true,
             upgrade: false,
             buy_plots: false,
             claim_rewards: false,
@@ -368,10 +365,6 @@ fn read_config(text: &str) -> serde_json::Result<Config> {
     // The treasure contest came later than the one for fishing. Whoever takes part in that one also wants to be in this one.
     if settings["treasure"].is_null() && settings["contest"].is_boolean() {
         settings["treasure"] = settings["contest"].clone();
-    }
-    // A choice from before there was this switch does not turn it off.
-    if settings["treasure_join"].is_null() {
-        settings["chosen"].as_array_mut().into_iter().for_each(|chosen| chosen.push("treasure_join".into()));
     }
     serde_json::from_value(settings)
 }
@@ -1516,7 +1509,7 @@ impl Bot {
         Ok(())
     }
 
-    /// Digs for treasure until there is nothing more to win. Everything else waits until then.
+    /// Digs for treasure until the farm has its first points. Everything else waits until then.
     fn hunt_treasure(&mut self, contest: &Value) -> Result<(), String> {
         let rules = lock(&self.state).catalog["dig"].clone();
         let mut hunt = Hunt::new(contest, &rules, now().to_bits());
@@ -1530,7 +1523,6 @@ impl Bot {
         let mut trouble = false;
         while self.config().treasure && !self.paused() && !lock(&self.state).leaving {
             self.run_requests();
-            hunt.join = self.config().treasure_join;
             lock(&self.state).contest = hunt.standing(clock());
             let (at, step) = hunt.next(clock());
             if step == Step::Leave {
@@ -1919,7 +1911,7 @@ fn refused_wait(job: &Request, game: &Value) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::treasure::tests::{Flags, Host};
+    use crate::treasure::tests::Host;
     use std::io::{BufRead, BufReader, Read};
 
     #[test]
@@ -2542,7 +2534,7 @@ mod tests {
     /// A farm on the day of a treasure contest. The game tells what was asked of it, and what the window showed then.
     fn digger(slot: usize, treasure: bool, host: Host) -> (Bot, Arc<Mutex<Host>>, Receiver<(String, String, String)>) {
         let _ = std::fs::remove_file(log_file(slot));
-        let config = Config { farm_url: format!("{FARM_PREFIX}test"), treasure, treasure_join: false, ..Default::default() };
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), treasure, ..Default::default() };
         let state: State = Arc::new(Mutex::new(Shared { slot, config, ..Default::default() }));
         let (host, (seen, asked)) = (Arc::new(Mutex::new(host)), channel());
         let (game_host, shared) = (host.clone(), state.clone());
@@ -2565,50 +2557,11 @@ mod tests {
     }
 
     #[test]
-    fn digs_in_the_treasure_contest_and_does_nothing_else_meanwhile() {
+    fn digs_for_the_first_chest_in_the_treasure_contest_and_does_nothing_else_meanwhile() {
         let start = now() + 1.5;
-        let mut host = Host::new(start, [4.0, 9.0], 0.15, 8, |most, _| most <= 3, Flags::Follow, 4);
+        let mut host = Host::new(start, [22.0, 3.0], 0.15, 60, |most, _| most <= 3, 4);
         host.blur = 60.0;
         let (mut bot, host, asked) = digger(70, true, host);
-        bot.check().unwrap();
-        let (digs, found, score) = {
-            let host = host.lock().unwrap();
-            assert!(host.left, "it goes home again");
-            assert!(host.digs > 5 && host.mine == 5, "{} digs, {} at the big chest", host.digs, host.mine);
-            (host.digs + 5, host.found, host.score)
-        };
-        assert!(now() < start + 13.0, "it does not wait for the end");
-        let asked: Vec<(String, String, String)> = asked.try_iter().collect();
-        assert_eq!(asked[0].0, "");
-        assert!(asked[1..].iter().all(|(route, ..)| ["/presence", "/dig"].contains(&route.as_str())), "{asked:?}");
-        assert!(asked[2..].iter().all(|(_, status, contest)| status == "正在挖宝…" && contest.starts_with("挖宝")), "{asked:?}");
-        assert!(asked.last().unwrap().2.starts_with(&format!("挖宝 {score} 分，第 2 名，还剩 0 分 ")), "{asked:?}");
-        let [entry] = &entries(&bot)[..] else { panic!("{:?}", entries(&bot)) };
-        assert!(entry.starts_with(&format!("挖宝大赛：挖了 {digs} 下，开了 {found} 个宝箱（")), "{entry}");
-        assert!(bot.check_again, "the farm has waited for a while");
-
-        // The contest still runs, but there is nothing more to win.
-        assert!(now() < start + 13.0);
-        bot.check().unwrap();
-        assert_eq!(lock(&bot.state).contest, "");
-        // Some time later the game knows who won.
-        let me = json!({"rank": 2, "score": score, "chests": found, "gold": 800});
-        host.lock().unwrap().contest["last"] = json!({"start": start, "top": [], "me": me});
-        bot.check().unwrap();
-        bot.check().unwrap();
-        assert_eq!(entries(&bot)[1..], ["挖宝大赛：第 2 名，奖 800 金币"], "only once");
-        assert!(lock(&bot.state).incomes.is_empty(), "it counts when the farm gets it");
-        let _ = std::fs::remove_file(log_file(70));
-    }
-
-    #[test]
-    fn goes_home_with_the_prize_for_taking_part_and_works_on() {
-        let start = now() - 2.0;
-        let mut host = Host::new(start, [22.0, 3.0], 0.15, 500, |most, _| most <= 3, Flags::Follow, 4);
-        host.blur = 60.0;
-        host.rules["join"] = json!(["fertilizer", 3]);
-        let (mut bot, host, asked) = digger(76, true, host);
-        lock(&bot.state).config.treasure_join = true;
         bot.check().unwrap();
         let (digs, score) = {
             let host = host.lock().unwrap();
@@ -2616,17 +2569,30 @@ mod tests {
             (host.digs, host.score)
         };
         assert!(now() < start + 22.0 && lock(&bot.state).contest.is_empty(), "the others still dig");
-        let [entry] = &entries(&bot)[..] else { panic!("{:?}", entries(&bot)) };
-        assert!(entry.starts_with(&format!("挖宝大赛：挖了 {digs} 下，开了 1 个宝箱（")) && entry.ends_with(&format!("，得 {score} 分")), "{entry}");
+        assert_eq!(entries(&bot), [format!("挖宝大赛：挖了 {digs} 下，得 {score} 分")]);
+        assert!(bot.check_again, "the farm has waited for a while");
+        let asked_first: Vec<(String, String, String)> = asked.try_iter().collect();
+        assert_eq!(asked_first[0].0, "");
+        assert!(asked_first[1..].iter().all(|(route, ..)| ["/presence", "/dig"].contains(&route.as_str())), "{asked_first:?}");
+        assert!(asked_first[2..].iter().all(|(_, status, contest)| status == "正在挖宝…" && contest.starts_with("挖宝大赛")), "{asked_first:?}");
 
         // It does not go back while the contest still runs.
-        let _ = asked.try_iter().count();
         bot.check().unwrap();
         assert_eq!(asked.try_iter().map(|(route, ..)| route).collect::<Vec<_>>(), [""]);
-        host.lock().unwrap().contest["last"] = json!({"start": start, "top": [], "me": {"rank": 41, "score": score, "chests": 1, "gold": 0}});
-        bot.check().unwrap();
-        assert_eq!(entries(&bot)[1..], ["挖宝大赛：第 41 名，参与奖 肥料 ×3"]);
-        let _ = std::fs::remove_file(log_file(76));
+        // Some time later the game knows who won.
+        let mut result = |me: Value| {
+            host.lock().unwrap().contest["last"] = json!({"start": start, "top": [], "me": me});
+            bot.check().unwrap();
+            bot.check().unwrap();
+            let new = entries(&bot).split_off(1);
+            assert!(lock(&bot.state).incomes.is_empty(), "it counts when the farm gets it");
+            lock(&bot.state).log.drain(..new.len());
+            bot.result_due = Some(start);
+            new
+        };
+        assert_eq!(result(json!({"rank": 41, "score": score, "chests": 1, "gold": 0})), ["挖宝大赛：第 41 名，参与奖 肥料 ×3"], "only once");
+        assert_eq!(result(json!({"rank": 2, "score": score, "chests": 1, "gold": 800})), ["挖宝大赛：第 2 名，奖 800 金币"], "when hardly anybody came");
+        let _ = std::fs::remove_file(log_file(70));
     }
 
     #[test]
@@ -2652,15 +2618,14 @@ mod tests {
 
     #[test]
     fn leaves_the_island_when_the_player_has_had_enough_or_a_new_version_waits() {
-        let stops: [(usize, fn(&mut Shared)); 3] = [
+        let stops: [(usize, fn(&mut Shared)); 2] = [
             (73, |shared| shared.config.treasure = false),
             (74, |shared| shared.leaving = true),
-            (77, |shared| shared.config.treasure_join = true),
         ];
         std::thread::scope(|threads| {
             for (slot, stop) in stops {
                 threads.spawn(move || {
-                    let mut host = Host::new(now() - 2.0, [30.0, 60.0], 0.15, 500, |most, _| most <= 3, Flags::Follow, 4);
+                    let mut host = Host::new(now() - 2.0, [30.0, 60.0], 0.15, 0, |most, _| most <= 3, 4);
                     host.blur = 60.0;
                     let (mut bot, host, _asked) = digger(slot, true, host);
                     let (state, began) = (bot.state.clone(), Instant::now());
@@ -2702,7 +2667,7 @@ mod tests {
 
     #[test]
     fn stays_off_the_island_without_the_switch() {
-        let host = Host::new(now() - 2.0, [540.0, 60.0], 1.2, 8, |most, _| most <= 3, Flags::Follow, 4);
+        let host = Host::new(now() - 2.0, [540.0, 60.0], 1.2, 8, |most, _| most <= 3, 4);
         let (mut bot, _host, asked) = digger(71, false, host);
         bot.check().unwrap();
         assert_eq!(asked.try_iter().map(|(route, ..)| route).collect::<Vec<_>>(), [""]);
@@ -2807,10 +2772,8 @@ mod tests {
         let digs = |settings: &str| read_config(settings).unwrap().treasure;
         assert!(digs(r#"{"contest": true}"#) && !digs(r#"{"contest": false}"#) && !digs("{}"));
         assert!(!digs(r#"{"contest": true, "treasure": false}"#) && digs(r#"{"contest": false, "treasure": true}"#));
-        // The prize for taking part is enough, unless the player wants more. This also holds for a choice that comes back later.
-        let config = read_config(r#"{"treasure": true, "chosen": ["treasure"]}"#).unwrap();
-        assert!(config.treasure_join && config.chosen.unwrap().contains("treasure_join"));
-        let config = read_config(r#"{"treasure": true, "treasure_join": false, "chosen": ["treasure"]}"#).unwrap();
-        assert!(!config.treasure_join && !config.chosen.unwrap().contains("treasure_join"));
+        // Up to version 1.8.1 a second switch let the app dig on for the first place.
+        let config = read_config(r#"{"treasure": true, "treasure_join": false}"#).unwrap();
+        assert!(config.treasure && !serde_json::to_string(&config).unwrap().contains("treasure_join"));
     }
 }

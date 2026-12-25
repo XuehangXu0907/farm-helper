@@ -73,8 +73,7 @@ switches! {
     Mine mine "挖矿" "体力够 30 点就去，也炼锭、升级镐子";
     MineFood mine_food "下矿前吃面包" "吃多出来的，吃到当天的上限";
     Dive dive "自动潜水" "在后台打开网页真的去潜";
-    Treasure treasure "挖宝大赛" "每天一场，在岛上时不收菜不偷菜";
-    TreasureJoin treasure_join "拿到参与奖就走" "有分就有参与奖，挖到第一个宝箱就回来。关掉就整场都挖，争名次";
+    Treasure treasure "挖宝大赛" "每天一场，挖到第一个宝箱就有参与奖，马上回来，不争名次。在岛上时不收菜不偷菜";
     Steal steal "偷菜" "菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷";
     Help help "帮邻居浇水" "看邻居时顺手浇，用完每天的次数";
     Friends friends "自动加好友" "有人申请就同意。每 10 分钟逛一家外面的农场，8 级以上还在玩的就发申请，3 天没回应就撤回。好友的菜也能偷";
@@ -94,7 +93,6 @@ impl Auto {
             Auto::BuyFertilizer => &[Auto::Fertilize],
             Auto::PlantForOrders => &[Auto::Plant],
             Auto::MineFood => &[Auto::Mine],
-            Auto::TreasureJoin => &[Auto::Treasure],
             Auto::LandBigFish => &[Auto::Fish, Auto::Contest],
             _ => &[],
         }
@@ -126,7 +124,8 @@ pub fn turn_all(config: &mut Config, all_on: bool) {
 
 /// Whether the switches can go back to what the player chose.
 pub fn has_choice(config: &Config) -> bool {
-    config.chosen.as_ref().is_some_and(|chosen| *chosen != on(config))
+    let differs = |chosen: &BTreeSet<String>| Auto::ALL.iter().any(|auto| auto.is_on(config) != chosen.contains(auto.key()));
+    config.chosen.as_ref().is_some_and(differs)
 }
 
 pub fn choose_again(config: &mut Config) {
@@ -153,6 +152,9 @@ mod tests {
         let mut config: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         choose_again(&mut config);
         assert_eq!((on(&config), has_choice(&config)), (["club", "harvest"].map(str::to_owned).into(), false));
+        // There are no switches any more that an older version had.
+        config.chosen = Some(["club", "harvest", "treasure_join"].map(str::to_owned).into());
+        assert!(!has_choice(&config), "nothing would change");
 
         // What the player chose since then counts, not the choice from weeks ago.
         turn_all(&mut config, true);

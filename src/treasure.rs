@@ -1,7 +1,8 @@
-//! The treasure contest: where on the island to dig next, and how to get there.
+//! The treasure contest: where on the island to dig for the first chest, and how to get there.
 //!
 //! Everybody looks for their own chests. A pit shows a red flag when a chest is right beside it, a yellow one when a chest is
-//! near, and none otherwise. For each chest that is opened, the game hides another one.
+//! near, and none otherwise. The first points are enough for the prize that everybody gets for taking part. The places are for
+//! those who dig themselves, so the app goes home then and knows nothing about digging on.
 
 use crate::menu::{grouped, is_true, list, number, text};
 use serde_json::{json, Value};
@@ -19,7 +20,6 @@ const SPEED: f64 = 72.0; // Pixels a second
 const LANDING: (f64, f64) = (400.0, 536.0); // Where everybody comes ashore
 const MIDDLE: (f64, f64) = (400.0, 312.0); // The big chest of the last minute
 const GAP: f64 = 1.2; // Seconds between two strikes, unless the game says something else
-const STRIKES: i64 = 3; // That everybody has to do at the big chest
 const SLACK: f64 = 0.03; // The game must never think that two strikes came too fast
 const MORE_SLACK: f64 = 0.05; // Added each time that it did
 const MOST_SLACK: f64 = 1.5;
@@ -28,18 +28,15 @@ const AGAIN: f64 = 0.4; // Before asking again whether the contest has gone on
 const ANSWER: f64 = 0.45; // The game mostly answers within this time
 const REPORT: f64 = 1.0; // On a longer way the game hears about every second where the figure is
 const SILENCE: f64 = 3.0; // And otherwise after this time
-const SIZES: [&str; 3] = ["big", "mid", "small"];
 /// One cell can be refused, because the map is not quite right. After this many in a row something else is wrong.
 const REFUSALS: usize = 12;
 
-const FAR: usize = 7; // No flag tells about a chest so far away
-const GUESS: usize = 2; // How far a yellow flag probably tells, until the chests show it
+const NEAR: usize = 2; // How many columns or rows a yellow flag probably tells about. The game does not say it
 const ROUNDS: usize = 6; // Then the chances of the cells hardly change any more
 const FIRST_CHESTS: f64 = 5.0; // About how many are hidden at a time, until the flags tell more
 const NEWS_WORTH: f64 = 0.5; // What it is worth to know more, compared with a chest
 const GROUND_WORTH: f64 = 0.08; // And for each cell that no flag has told about yet
 const LATE: f64 = 25.0; // In the last seconds there is no time to use what is learned
-const TRUST: f64 = 0.85; // How likely old pits also tell about chests that are hidden later, before the game shows it
 const WHIM: f64 = 0.02; // How much luck adds to a cell at most. It only decides between cells that are about as good as each other
 
 /// The land of the island, as the page draws it.
@@ -82,11 +79,10 @@ fn place_at((x, y): (f64, f64)) -> usize {
     ((y / 8.0) as i32 * WALK_COLUMNS + (x / 8.0) as i32) as usize
 }
 
-/// How many columns and rows two cells are apart, the larger number first.
-fn apart(one: usize, other: usize) -> (usize, usize) {
+/// How many columns or rows two cells are apart, whichever is more.
+fn apart(one: usize, other: usize) -> usize {
     let columns = COLUMNS as usize;
-    let (x, y) = ((one % columns).abs_diff(other % columns), (one / columns).abs_diff(other / columns));
-    (x.max(y), x.min(y))
+    (one % columns).abs_diff(other % columns).max((one / columns).abs_diff(other / columns))
 }
 
 /// The cells around one, up to so many columns and rows away.
@@ -238,107 +234,35 @@ fn whim(luck: u64, cell: usize) -> f64 {
 /// What the flags tell about the chests that are still hidden.
 struct Clues {
     pits: Vec<Pit>,
-    /// Whether a yellow flag surely tells about a chest that is so many columns and rows away, the larger number first. The game
-    /// does not say it, but every chest that is opened shows more of it.
-    tells: [[bool; FAR]; FAR],
     /// How likely a chest is in a cell that nothing is known about, and in each cell.
     density: f64,
     chance: Vec<f64>,
-    /// The chests that were opened so far, and how many it were when each pit was dug.
-    opened: usize,
-    dug: Vec<usize>,
-    /// How likely it is that old pits also tell about chests that were hidden later.
-    trust: f64,
-    /// The share of the ground where a pit has shown that there is no chest.
-    ruled_out: f64,
-    /// A flag went out when its chest was opened.
-    go_out: bool,
 }
 
 impl Clues {
     fn new() -> Self {
-        let mut tells = [[false; FAR]; FAR];
-        tells[1] = [true; FAR];
         let soil = ISLAND.soil.iter().filter(|soil| **soil).count();
-        Self { pits: vec![Pit::Closed; CELLS], tells, density: FIRST_CHESTS / soil as f64, chance: vec![0.0; CELLS], opened: 0, dug: vec![0; CELLS], trust: TRUST, ruled_out: 0.0, go_out: false }
-    }
-
-    /// A flag that tells about a chest so far away also tells about all that are nearer.
-    fn learn(&mut self, (most, least): (usize, usize)) {
-        for x in 1..=most {
-            for y in 0..=x.min(least) {
-                self.tells[x][y] = true;
-            }
-        }
-    }
-
-    /// Whether a yellow flag probably tells about a chest there.
-    fn may_tell(&self, (most, least): (usize, usize)) -> bool {
-        self.tells[most][least] || most <= GUESS
-    }
-
-    /// Takes in what is new. `chest` is the cell where one was just opened.
-    fn told(&mut self, chest: Option<usize>, news: &[(usize, Pit)]) {
-        if let Some(chest) = chest {
-            let others = news.iter().filter(|(pit, _)| *pit != chest);
-            let (mut appeared, mut stayed) = (false, around(chest, 1).any(|pit| self.pits[pit] == Pit::Red));
-            for (pit, now) in others {
-                let went_out = *now == Pit::Gray && self.pits[*pit] > Pit::Gray;
-                if went_out && apart(*pit, chest).0 < FAR {
-                    self.learn(apart(*pit, chest));
-                }
-                self.go_out |= went_out;
-                appeared |= self.pits[*pit] >= Pit::Gray && *now > self.pits[*pit];
-            }
-            stayed &= !self.go_out;
-            // The next chest was hidden at once. If old pits tell about it, one of them did so unless it is far from all.
-            let silent = self.trust * (1.0 - self.ruled_out);
-            self.trust = if appeared { 1.0 } else if stayed { 0.0 } else { silent / (silent + 1.0 - self.trust) };
-            if stayed {
-                // These flags told about the chest that is gone.
-                for pit in around(chest, FAR - 1).filter(|pit| self.may_tell(apart(*pit, chest))).collect::<Vec<_>>() {
-                    self.pits[pit] = if self.pits[pit] > Pit::Gray { Pit::Blank } else { self.pits[pit] };
-                }
-            }
-            self.opened += 1;
-        }
-        for (cell, pit) in news {
-            (self.pits[*cell], self.dug[*cell]) = (*pit, self.opened);
-        }
+        Self { pits: vec![Pit::Closed; CELLS], density: FIRST_CHESTS / soil as f64, chance: vec![0.0; CELLS] }
     }
 
     /// Works out how likely a chest is in each cell. Every flag makes the cells more likely that it can mean, again and again
     /// until all flags agree.
     fn weigh(&mut self) {
-        // When a pit last showed that there is no chest in a cell.
-        let mut empty: Vec<Option<usize>> = vec![None; CELLS];
-        for pit in 0..CELLS {
-            let reach = if self.pits[pit] == Pit::Gray { FAR - 1 } else { 1 };
-            if [Pit::Gray, Pit::Yellow].contains(&self.pits[pit]) {
-                let sure = around(pit, reach).filter(|cell| { let (x, y) = apart(pit, *cell); self.tells[x][y] });
-                sure.for_each(|cell| empty[cell] = empty[cell].max(Some(self.dug[pit])));
-            }
+        // A chest can be wherever nobody has dug yet, but not beside a pit without a red flag.
+        let mut open: Vec<bool> = (0..CELLS).map(|cell| ISLAND.soil[cell] && self.pits[cell] == Pit::Closed).collect();
+        for pit in (0..CELLS).filter(|pit| [Pit::Gray, Pit::Yellow].contains(&self.pits[*pit])) {
+            around(pit, 1).for_each(|cell| open[cell] = false);
         }
-        let closed: Vec<usize> = (0..CELLS).filter(|cell| ISLAND.soil[*cell] && self.pits[*cell] == Pit::Closed).collect();
-        let ground = closed.len().max(1) as f64;
-        self.ruled_out = closed.iter().filter(|cell| empty[**cell].is_some()).count() as f64 / ground;
-        let mut chance = vec![0.0; CELLS];
-        for cell in closed {
-            // One of the chests that were hidden since then can be there, if the pit does not tell about it.
-            let hidden = empty[cell].map(|then| (1.0 - self.trust) * (self.opened - then) as f64 / ground);
-            chance[cell] = hidden.map_or(self.density, |chance: f64| chance.min(self.density));
-        }
-        let open: Vec<bool> = chance.iter().map(|chance| *chance > 0.0).collect();
         // The logarithms of the odds, and what each flag adds to them.
-        let mut odds: Vec<f64> = chance.iter().map(|chance| (chance / (1.0 - chance)).ln()).collect();
+        let mut odds = vec![(self.density / (1.0 - self.density)).ln(); CELLS];
         let mut flags: Vec<Vec<(usize, f64)>> = Vec::new();
         for pit in 0..CELLS {
-            let cells: Vec<(usize, f64)> = match self.pits[pit] {
-                Pit::Red => around(pit, 1).filter(|cell| open[*cell]).map(|cell| (cell, 0.0)).collect(),
-                Pit::Yellow => around(pit, FAR - 1).filter(|cell| open[*cell] && self.may_tell(apart(pit, *cell))).map(|cell| (cell, 0.0)).collect(),
+            let reach = match self.pits[pit] {
+                Pit::Red => 1,
+                Pit::Yellow => NEAR,
                 _ => continue,
             };
-            flags.push(cells);
+            flags.push(around(pit, reach).filter(|cell| open[*cell]).map(|cell| (cell, 0.0)).collect());
         }
         for _ in 0..ROUNDS {
             for flag in &mut flags {
@@ -362,24 +286,16 @@ impl Clues {
     /// The cell that brings most for the time it takes to dig there. `seconds` tells how long that is for each cell, and `left`
     /// how long the contest still runs. With another `luck` it is another one of several good cells.
     fn best(&self, seconds: &[f64], left: f64, luck: u64) -> Option<usize> {
-        let reach = FAR as i32 - 1;
-        let tells = |x: i32, y: i32| self.may_tell((x.abs().max(y.abs()) as usize, x.abs().min(y.abs()) as usize));
-        let ring: Vec<(i32, i32)> = (-reach..=reach).flat_map(|y| (-reach..=reach).map(move |x| (x, y))).filter(|(x, y)| (*x, *y) != (0, 0) && tells(*x, *y)).collect();
-        let near = |cell: usize| {
-            let (column, row) = (cell as i32 % COLUMNS, cell as i32 / COLUMNS);
-            let inside = move |(x, y): &&(i32, i32)| (0..COLUMNS).contains(&(column + x)) && (0..ROWS).contains(&(row + y));
-            ring.iter().filter(inside).map(move |(x, y)| ((row + y) * COLUMNS + column + x) as usize)
-        };
         let mut seen = vec![false; CELLS];
         for pit in (0..CELLS).filter(|pit| self.pits[*pit] >= Pit::Gray) {
-            near(pit).for_each(|cell| seen[cell] = true);
+            around(pit, NEAR).for_each(|cell| seen[cell] = true);
         }
         let surprise = |chance: f64| if chance > 1e-12 { -chance * chance.ln() } else { 0.0 };
         let worth = |cell: usize| {
             let (mut beside, mut far, mut ground) = (1.0, 1.0, 0);
-            for other in near(cell) {
+            for other in around(cell, NEAR) {
                 let empty = 1.0 - self.chance[other];
-                if apart(cell, other).0 == 1 { beside *= empty } else { far *= empty }
+                if apart(cell, other) == 1 { beside *= empty } else { far *= empty }
                 ground += i32::from(ISLAND.soil[other] && !seen[other]);
             }
             let (chest, none) = (self.chance[cell], 1.0 - self.chance[cell]);
@@ -398,7 +314,7 @@ impl Clues {
 enum Phase {
     Wait,
     Play,
-    /// The last minute, when all dig for one big chest.
+    /// The last minute, when all dig for one big chest. It also gives points to somebody who has found no other one.
     Boss,
     Done,
 }
@@ -410,20 +326,17 @@ pub enum Step {
     Look,
     /// Dig in this cell, or for the big chest in the middle.
     Dig(Option<usize>),
-    /// There is nothing more to win.
+    /// The first points are there, or the contest is over.
     Leave,
 }
 
-/// One contest from landing on the island to leaving it. All times are those of the game.
+/// One contest from landing on the island to leaving it with the first points. All times are those of the game.
 pub struct Hunt {
-    /// Go home with the first points. Everybody who has some gets the prize for taking part.
-    pub join: bool,
     luck: u64,
     start: f64,
     last_minute: f64,
     end: f64,
     gap: f64,
-    strikes: i64,
     phase: Phase,
     clues: Clues,
     walk: Walk,
@@ -437,12 +350,8 @@ pub struct Hunt {
     people: Value,
     world: Value,
     refused: usize,
-    /// The strikes at the big chest, and whether it is open.
-    boss: (i64, bool),
     digs: usize,
-    sizes: [usize; 3],
     score: i64,
-    rank: i64,
 }
 
 impl Hunt {
@@ -450,13 +359,11 @@ impl Hunt {
     pub fn new(contest: &Value, rules: &Value, luck: u64) -> Self {
         let time = |name: &str| contest[name].as_f64().unwrap_or(0.0);
         Self {
-            join: false,
             luck,
             start: time("start"),
             last_minute: time("end") - rules["final"].as_f64().unwrap_or(60.0),
             end: time("end"),
             gap: rules["gap"].as_f64().unwrap_or(GAP),
-            strikes: rules["need"].as_i64().unwrap_or(STRIKES),
             phase: Phase::Wait,
             clues: Clues::new(),
             walk: Walk(vec![Stop { time: 0.0, at: LANDING }]),
@@ -468,11 +375,8 @@ impl Hunt {
             people: json!(0),
             world: json!(0),
             refused: 0,
-            boss: (0, false),
             digs: 0,
-            sizes: [0; 3],
             score: 0,
-            rank: 0,
         }
     }
 
@@ -483,7 +387,7 @@ impl Hunt {
         let ask = |since: f64| (now.max(since + MOMENT).max(looked + AGAIN), Step::Look);
         match self.phase {
             Phase::Done => (now, Step::Leave),
-            _ if self.join && self.score > 0 => (now, Step::Leave),
+            _ if self.score > 0 => (now, Step::Leave),
             _ if self.looked == 0.0 => (now, Step::Look),
             Phase::Wait if now >= self.start => ask(self.start),
             Phase::Wait => {
@@ -500,10 +404,7 @@ impl Hunt {
             }
             Phase::Boss => {
                 let at = self.ready.max(self.walk.end().time);
-                if self.boss.0 >= self.strikes && self.boss.1 || at > self.end - MOMENT {
-                    return (now, Step::Leave);
-                }
-                self.or_report(now, at, Step::Dig(None))
+                if at > self.end - MOMENT { (now, Step::Leave) } else { self.or_report(now, at, Step::Dig(None)) }
             }
         }
     }
@@ -579,7 +480,7 @@ impl Hunt {
             self.hear(now, &reply["dig"]);
             // The news of the island should tell what came to light. If they do not, the answer itself does.
             if let Some(cell) = target.filter(|cell| self.clues.pits[*cell] == Pit::Closed) {
-                self.clues.told(None, &[(cell, Pit::read(text(&reply["color"])).max(Pit::Blank))]);
+                self.clues.pits[cell] = Pit::read(text(&reply["color"])).max(Pit::Blank);
             }
             return Ok(());
         }
@@ -630,23 +531,16 @@ impl Hunt {
         if is_true(&news["whole"]) {
             self.clues.pits.fill(Pit::Closed);
         }
-        let cell = |value: &Value| value.as_u64().map(|cell| cell as usize).filter(|cell| *cell < CELLS);
-        let opened: Vec<usize> = list(&news["opens"]).filter_map(|open| cell(&open["cell"])).collect();
-        for size in list(&news["opens"]).filter_map(|open| SIZES.iter().position(|size| open["size"] == *size)) {
-            self.sizes[size] += 1;
+        for pit in list(&news["pits"]) {
+            if let Some(cell) = pit[0].as_u64().map(|cell| cell as usize).filter(|cell| *cell < CELLS) {
+                self.clues.pits[cell] = Pit::read(text(&pit[1]));
+            }
         }
-        let pits: Vec<(usize, Pit)> = list(&news["pits"]).filter_map(|pit| Some((cell(&pit[0])?, Pit::read(text(&pit[1]))))).collect();
-        // After a lost answer several chests can be new. Then nobody knows which flag belonged to which.
-        let chest = opened.first().copied().filter(|_| opened.len() == 1 && !is_true(&news["whole"]));
-        self.clues.told(chest, &pits);
         if self.target.is_some_and(|target| self.clues.pits[target] != Pit::Closed) {
             self.target = None;
         }
-        if news["boss"].is_object() {
-            self.boss = (number(&news["boss"]["mine"]), is_true(&news["boss"]["open"]));
-        }
         if news["me"].is_object() {
-            (self.score, self.rank) = (number(&news["me"]["score"]), number(&news["me"]["rank"]));
+            self.score = number(&news["me"]["score"]);
         }
         if self.phase == Phase::Boss && before != Phase::Boss {
             self.target = None;
@@ -660,18 +554,12 @@ impl Hunt {
             return "挖宝大赛马上开始".into();
         }
         let left = (self.end - now).max(0.0) as i64;
-        let left = format!("还剩 {} 分 {} 秒", left / 60, left % 60);
-        if self.rank > 0 { format!("挖宝 {} 分，第 {} 名，{left}", self.score, self.rank) } else { format!("挖宝大赛进行中，{left}") }
+        format!("挖宝大赛进行中，还剩 {} 分 {} 秒", left / 60, left % 60)
     }
 
-    /// What came of it. Nothing if the figure never dug.
+    /// What came of it. Nothing if the figure never dug. The place is not known before the contest is over.
     pub fn summary(&self) -> Option<String> {
-        let [big, mid, small] = self.sizes;
-        // Whoever goes home early does not know the place yet.
-        let rank = if self.rank > 0 && !self.join { format!("，第 {} 名", self.rank) } else { String::new() };
-        let opened = big + mid + small;
-        let text = format!("挖了 {} 下，开了 {opened} 个宝箱（大 {big} 个，中 {mid} 个，小 {small} 个），得 {} 分{rank}", self.digs, self.score);
-        (self.digs > 0).then_some(text)
+        (self.digs > 0).then(|| format!("挖了 {} 下，得 {} 分", self.digs, self.score))
     }
 }
 
@@ -692,18 +580,7 @@ pub(crate) mod tests {
 
     const SIZES: [(&str, i64); 3] = [("small", 3), ("mid", 5), ("big", 10)];
 
-    /// What the pretended game does with the flags on older pits.
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub(crate) enum Flags {
-        /// They always tell the truth.
-        Follow,
-        /// They go out with the chest that they told about, but do not tell about new ones.
-        GoOut,
-        /// They stay what they were.
-        Stay,
-    }
-
-    /// Plays the game's part in a contest, and fails when the visitor does what the page would not do.
+    /// Plays the game's part in a contest with one visitor, and fails when that one does what the page would not do.
     pub(crate) struct Host {
         pub contest: Value,
         pub rules: Value,
@@ -712,13 +589,11 @@ pub(crate) mod tests {
         end: f64,
         gap: f64,
         near: fn(usize, usize) -> bool,
-        flags: Flags,
         seed: u64,
         chests: Vec<usize>,
         pits: BTreeMap<usize, &'static str>,
         /// Everything that changed on the island, in order.
         news: Vec<(usize, &'static str)>,
-        opened: Vec<(usize, usize, &'static str)>,
         struck: f64,
         seen: Option<(f64, f64, f64)>,
         looked: f64,
@@ -740,13 +615,13 @@ pub(crate) mod tests {
 
     impl Host {
         /// `near` tells for the larger and the smaller distance whether a yellow flag still tells about a chest there.
-        pub fn new(start: f64, [play, boss]: [f64; 2], gap: f64, chests: usize, near: fn(usize, usize) -> bool, flags: Flags, seed: u64) -> Self {
+        pub fn new(start: f64, [play, boss]: [f64; 2], gap: f64, chests: usize, near: fn(usize, usize) -> bool, seed: u64) -> Self {
             let (last_minute, end) = (start + play, start + play + boss);
             let contest = json!({"open": true, "from": start - 300.0, "start": start, "end": end, "until": end + 60.0});
             let points: serde_json::Map<String, Value> = SIZES.iter().map(|(size, points)| (size.to_string(), json!(points))).collect();
-            let rules = json!({"final": boss, "gap": gap, "points": points, "need": 3, "boss": 10});
+            let rules = json!({"final": boss, "gap": gap, "points": points, "need": 3, "boss": 10, "join": ["fertilizer", 3]});
             let mut host = Self {
-                contest, rules, start, last_minute, end, gap, near, flags, seed: seed * 2 + 1, chests: vec![], pits: BTreeMap::new(), news: vec![], opened: vec![],
+                contest, rules, start, last_minute, end, gap, near, seed: seed * 2 + 1, chests: vec![], pits: BTreeMap::new(), news: vec![],
                 struck: 0.0, seen: None, looked: start, hasty: 0, digs: 0, found: 0, score: 0, mine: 0, left: false, shut: vec![], mute: false, silence: 0.0, blur: 8.0,
             };
             (0..chests).for_each(|_| host.hide());
@@ -758,12 +633,12 @@ pub(crate) mod tests {
             ((self.seed >> 33) as usize) % below
         }
 
-        /// Puts a chest where nobody has dug yet.
+        /// Puts a chest where no other one is.
         fn hide(&mut self) {
             let soil: Vec<usize> = include_str!("island.txt").lines().take(40).flat_map(|line| line.bytes()).enumerate().filter(|(_, sign)| *sign == b'.').map(|(cell, _)| cell).collect();
             loop {
                 let cell = soil[self.random(soil.len())];
-                if !self.pits.contains_key(&cell) && !self.chests.contains(&cell) && !self.shut.contains(&cell) {
+                if !self.chests.contains(&cell) {
                     return self.chests.push(cell);
                 }
             }
@@ -788,10 +663,9 @@ pub(crate) mod tests {
             if phase != "play" {
                 pits.clear(); // Only the big chest counts in the end
             }
-            let opens: Vec<Value> = self.opened.iter().filter(|(seq, ..)| !whole && *seq > since).map(|(_, cell, size)| json!({"cell": cell, "size": size})).collect();
             let boss = if phase == "boss" { json!({"hp": 50 - 10 * self.mine, "max": 50, "open": self.mine > 4, "mine": self.mine}) } else { Value::Null };
             let me = json!({"score": self.score, "chests": self.found, "rank": if self.score > 0 { json!(2) } else { Value::Null }});
-            json!({"game": "g1", "seq": self.news.len(), "whole": whole, "phase": phase, "start": self.start, "final": self.last_minute, "end": self.end, "pits": pits, "opens": opens, "boss": boss, "me": me, "top": []})
+            json!({"game": "g1", "seq": self.news.len(), "whole": whole, "phase": phase, "start": self.start, "final": self.last_minute, "end": self.end, "pits": pits, "boss": boss, "me": me, "top": []})
         }
 
         /// The figure cannot be somewhere else than it can walk to.
@@ -850,9 +724,7 @@ pub(crate) mod tests {
             if now >= self.last_minute {
                 return refuse("boss", "去挖大宝箱");
             }
-            if self.pits.contains_key(&cell) {
-                return refuse("dug", "挖过了");
-            }
+            assert!(!self.pits.contains_key(&cell), "it has dug in cell {cell} before");
             if self.shut.contains(&cell) {
                 return refuse("bad_cell", "这里挖不了");
             }
@@ -872,22 +744,6 @@ pub(crate) mod tests {
             (self.found, self.score) = (self.found + 1, self.score + points);
             self.pits.insert(cell, "hole");
             self.news.push((cell, "hole"));
-            let rank = |color: &str| ["gray", "yellow", "red"].iter().position(|c| *c == color);
-            let changed = |host: &Self, up: bool| -> Vec<(usize, &'static str)> {
-                let old = host.pits.iter().filter(|(_, color)| **color != "hole");
-                old.map(|(pit, color)| (*pit, *color, host.color(*pit))).filter(|(_, old, new)| if up { rank(new) > rank(old) } else { rank(new) < rank(old) }).map(|(pit, _, new)| (pit, new)).collect()
-            };
-            let mut news = if self.flags == Flags::Stay { vec![] } else { changed(self, false) };
-            self.hide();
-            if self.flags == Flags::Follow {
-                news.iter_mut().for_each(|(pit, color)| *color = self.color(*pit));
-                news.extend(changed(self, true).into_iter().filter(|(pit, _)| !news.iter().any(|(other, _)| other == pit)).collect::<Vec<_>>());
-            }
-            for (pit, color) in news {
-                self.pits.insert(pit, color);
-                self.news.push((pit, color));
-            }
-            self.opened.push((self.news.len(), cell, size));
             json!({"ok": true, "kind": "chest", "size": size, "gain": points, "dig": self.island(now, heard), "now": now})
         }
     }
@@ -896,12 +752,7 @@ pub(crate) mod tests {
 
     /// Plays a whole contest in no time.
     pub(crate) fn play(host: &mut Host) -> Hunt {
-        take_part(host, false)
-    }
-
-    fn take_part(host: &mut Host, join: bool) -> Hunt {
         let mut hunt = Hunt::new(&host.contest, &host.rules, host.seed);
-        hunt.join = join;
         let mut now = host.start - 25.0;
         for _ in 0..3000 {
             let (at, step) = hunt.next(now);
@@ -926,60 +777,53 @@ pub(crate) mod tests {
         }
     }
 
-    /// The chests that are found on average.
-    fn found(chests: usize, near: fn(usize, usize) -> bool, flags: Flags) -> i64 {
-        let one = |seed| {
-            let mut host = Host::new(1000.0, [540.0, 60.0], 1.2, chests, near, flags, seed);
-            play(&mut host);
-            host.found
+    fn host(chests: usize, near: fn(usize, usize) -> bool, seed: u64) -> Host {
+        Host::new(1000.0, [540.0, 60.0], 1.2, chests, near, seed)
+    }
+
+    #[test]
+    fn goes_home_with_the_first_points() {
+        let mut host = host(8, square(3), 7);
+        let summary = play(&mut host).summary().unwrap();
+        assert_eq!((host.found, host.mine), (1, 0), "chests, and strikes at the big one");
+        assert_eq!(summary, format!("挖了 {} 下，得 {} 分", host.digs, host.score));
+        // Neither does it dig on when the app starts again during the contest.
+        let mut again = Hunt::new(&host.contest, &host.rules, 1);
+        let news = host.island(1300.0, &Value::Null);
+        again.told(1300.0, Step::Look, &json!({"ok": true, "seq": 5, "wseq": 7, "dig": news})).unwrap();
+        assert_eq!((again.next(1300.0).1, again.summary()), (Step::Leave, None));
+    }
+
+    #[test]
+    fn finds_a_chest_soon_wherever_the_game_hides_them_and_however_far_the_flags_tell() {
+        let digs = |chests: usize, near: fn(usize, usize) -> bool| {
+            let one = |seed| {
+                let mut host = host(chests, near, seed);
+                play(&mut host);
+                host.digs
+            };
+            (1..=12).map(one).sum::<usize>() / 12
         };
-        (1..=4).map(one).sum::<i64>() / 4
-    }
-
-    #[test]
-    fn finds_chests_wherever_the_game_hides_them_and_however_far_the_flags_tell() {
         let round = |most: usize, least: usize| most * most + least * least <= 9;
-        let worlds = [(1, square(2), 75), (3, square(2), 95), (8, square(2), 140), (8, square(3), 145), (15, square(3), 175), (8, square(4), 145), (8, round, 140)];
-        let results = worlds.map(|(chests, near, least)| (chests, found(chests, near, Flags::Follow), least));
-        assert!(results.iter().all(|(_, found, least)| found >= least), "chests at once, found, at least: {results:?}");
+        // Without any flags, some 130 digs find one of 8 chests.
+        let worlds = [(1, square(2), 65), (3, square(2), 55), (8, square(2), 42), (8, square(3), 36), (15, square(3), 45), (8, square(4), 48), (8, round, 43)];
+        let results = worlds.map(|(chests, near, most)| (chests, digs(chests, near), most));
+        assert!(results.iter().all(|(_, digs, most)| digs <= most), "chests, digs until the first one, at most: {results:?}");
     }
 
     #[test]
-    fn goes_on_when_old_flags_do_not_tell_the_truth() {
-        // Without help from old flags, some 9 digs find one of 8 chests, and some 20 digs one of 3.
-        let worlds = [(8, Flags::GoOut, 45), (8, Flags::Stay, 25), (3, Flags::GoOut, 20), (3, Flags::Stay, 12)];
-        let results = worlds.map(|(chests, flags, least)| (chests, flags, found(chests, square(2), flags), least));
-        assert!(results.iter().all(|(_, _, found, least)| found >= least), "chests at once, flags, found, at least: {results:?}");
-    }
-
-    #[test]
-    fn digs_for_the_big_chest_in_the_last_minute() {
-        let mut host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 7);
+    fn whoever_finds_no_chest_gets_points_from_the_big_one_of_the_last_minute() {
+        let mut host = host(0, square(3), 7);
         let hunt = play(&mut host);
-        assert_eq!(host.mine, 5, "until it is open");
+        assert_eq!((host.found, host.mine, host.score), (0, 3, 10));
         assert_eq!(host.hasty, 0, "never faster than the game allows");
         assert!(host.silence < 6.0, "the game hears from the figure at least every few seconds: {}", host.silence);
-        let summary = hunt.summary().unwrap();
-        assert!(summary.starts_with(&format!("挖了 {} 下，开了 {} 个宝箱（大 ", host.digs + host.mine as usize, host.found)), "{summary}");
-        assert!(summary.ends_with(&format!("得 {} 分，第 2 名", host.score)), "{summary}");
-    }
-
-    #[test]
-    fn goes_home_with_the_first_points_if_they_are_enough() {
-        let mut host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 7);
-        let summary = take_part(&mut host, true).summary().unwrap();
-        assert_eq!((host.found, host.mine), (1, 0), "chests, and strikes at the big one");
-        assert!(summary.ends_with(&format!("，得 {} 分", host.score)), "nobody knows the place before the end: {summary}");
-
-        // If no chest was found, the big one of the last minute gives them.
-        let mut host = Host::new(1000.0, [540.0, 60.0], 1.2, 0, square(3), Flags::Follow, 7);
-        take_part(&mut host, true);
-        assert_eq!((host.found, host.mine, host.score), (0, 3, 10));
+        assert_eq!(hunt.summary().unwrap(), format!("挖了 {} 下，得 10 分", host.digs + 3));
     }
 
     #[test]
     fn several_farms_do_not_dig_in_the_same_places() {
-        let host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 7);
+        let host = host(8, square(3), 7);
         // All of them come to the island at the same time, and nothing is known about any place yet.
         let first_cells = |luck: u64| {
             let mut hunt = Hunt::new(&host.contest, &host.rules, luck);
@@ -989,7 +833,7 @@ pub(crate) mod tests {
                 let (_, body) = hunt.request(at, step);
                 now = at + 0.27;
                 let phase = if now < 1000.0 { "wait" } else { "play" };
-                let news = json!({"seq": 1, "whole": cells.is_empty(), "phase": phase, "pits": [], "opens": []});
+                let news = json!({"seq": 1, "whole": cells.is_empty(), "phase": phase, "pits": []});
                 cells.extend(body["cell"].as_u64());
                 hunt.told(now, step, &json!({"ok": true, "seq": 1, "wseq": 1, "color": "gray", "dig": news})).unwrap();
             }
@@ -1002,14 +846,14 @@ pub(crate) mod tests {
 
     #[test]
     fn goes_on_elsewhere_when_others_were_faster() {
-        let host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 7);
+        let host = host(8, square(3), 7);
         let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
         let (mut now, mut cells) = (1001.0, vec![]);
         while cells.len() < 30 {
             let (at, step) = hunt.next(now);
             let (_, body) = hunt.request(at, step);
             now = at + 0.27;
-            let news = json!({"seq": 1, "whole": cells.is_empty(), "phase": "play", "pits": [], "opens": []});
+            let news = json!({"seq": 1, "whole": cells.is_empty(), "phase": "play", "pits": []});
             let refused = json!({"ok": false, "error": "dug", "msg": "这里挖过了"});
             cells.extend(body["cell"].as_u64());
             let reply = if step == Step::Look { json!({"ok": true, "seq": 1, "wseq": 1, "dig": news}) } else { refused };
@@ -1021,55 +865,47 @@ pub(crate) mod tests {
 
     #[test]
     fn joins_a_contest_that_runs_already() {
-        let mut host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 3);
-        play(&mut host);
+        let mut host = host(0, square(3), 3);
+        let mut dig = |from: f64, until: f64| {
+            host.seen = None; // It comes ashore
+            let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
+            let (mut now, before) = (from, host.digs);
+            while now < until {
+                let (at, step) = hunt.next(now);
+                let (route, body) = hunt.request(at, step);
+                let reply = host.answer(at + FAR_WAY, route, &body);
+                now = at + 2.0 * FAR_WAY;
+                hunt.told(now, step, &reply).unwrap();
+            }
+            host.digs - before
+        };
+        assert!(dig(990.0, 1200.0) > 80);
         // The app was started again. The game still knows all pits.
-        let before = host.digs;
-        (host.end, host.last_minute, host.seen) = (host.end + 600.0, host.last_minute + 600.0, None);
-        host.contest["end"] = json!(host.end);
-        let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
-        let mut now = host.end - 400.0;
-        while now < host.end - 300.0 {
-            let (at, step) = hunt.next(now);
-            let (route, body) = hunt.request(at, step);
-            let reply = host.answer(at + FAR_WAY, route, &body);
-            assert_ne!(reply["error"], "dug", "it knows what was dug before");
-            now = at + 2.0 * FAR_WAY;
-            hunt.told(now, step, &reply).unwrap();
-        }
-        assert!(host.digs > before + 40, "{} more", host.digs - before);
+        assert!(dig(1230.0, 1330.0) > 40);
     }
 
     #[test]
     fn digs_nowhere_twice_when_only_the_answer_tells_the_color() {
-        let mut host = Host::new(1000.0, [100.0, 20.0], 1.2, 8, |most, _| most <= 3, Flags::Follow, 6);
-        host.mute = true;
-        let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
-        let (mut now, mut refused) = (995.0, 0);
-        loop {
-            let (at, step) = hunt.next(now);
-            if step == Step::Leave {
-                break;
-            }
-            let (route, body) = hunt.request(at, step);
-            let reply = host.answer(at, route, &body);
-            refused += (reply["error"] == "dug") as usize;
-            now = at + 0.25;
-            hunt.told(now, step, &reply).unwrap();
+        for seed in 1..=4 {
+            let digs = [false, true].map(|mute| {
+                let mut host = host(8, square(3), seed);
+                host.mute = mute;
+                play(&mut host);
+                (host.found, host.digs)
+            });
+            assert_eq!(digs[0], digs[1], "the colors show the way all the same");
         }
-        assert_eq!(refused, 0, "of {} digs", host.digs);
-        assert!(host.found > 8, "{} chests: the colors still show the way", host.found);
     }
 
     #[test]
     fn leaves_out_what_the_game_refuses_and_gives_up_when_it_refuses_everything() {
-        let mut host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 5);
-        host.shut = (0..2000).filter(|cell| cell % 7 == 0 && !host.chests.contains(cell)).collect();
+        let mut host = host(8, square(3), 5);
+        host.shut = (0..2000).filter(|cell| cell % 3 == 0 && !host.chests.contains(cell)).collect();
         play(&mut host);
-        assert!(host.found > 90, "{}", host.found);
+        assert_eq!(host.found, 1);
 
         let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
-        let answer = |phase: &str| json!({"ok": true, "at": "dig", "seq": 1, "wseq": 1, "dig": {"game": "g1", "seq": 0, "whole": true, "phase": phase, "pits": [], "opens": [], "boss": null, "me": null, "top": []}});
+        let answer = |phase: &str| json!({"ok": true, "at": "dig", "seq": 1, "wseq": 1, "dig": {"game": "g1", "seq": 0, "whole": true, "phase": phase, "pits": [], "boss": null, "me": null, "top": []}});
         let (mut now, mut refused) = (1100.0, 0);
         let error = loop {
             let (at, step) = hunt.next(now);
@@ -1087,41 +923,42 @@ pub(crate) mod tests {
 
     #[test]
     fn slows_down_when_the_game_says_so() {
-        let mut host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 5);
+        let mut host = host(0, square(3), 5);
         host.gap = 1.35; // More than the game told
         play(&mut host);
         assert!((1..12).contains(&host.hasty), "{} times too fast", host.hasty);
-        assert!(host.found > 110, "{}", host.found);
+        assert!(host.digs > 200, "{}", host.digs);
     }
 
     #[test]
     fn an_answer_that_got_lost_changes_nothing() {
-        let mut host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 9);
-        let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
-        let (mut now, mut asked) = (990.0, 0);
-        loop {
-            let (at, step) = hunt.next(now);
-            if step == Step::Leave {
-                break;
+        for (chests, points) in [(8, 3..11), (0, 10..11)] {
+            let mut host = host(chests, square(3), 9);
+            let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
+            let (mut now, mut asked) = (990.0, 0);
+            loop {
+                let (at, step) = hunt.next(now);
+                if step == Step::Leave {
+                    break;
+                }
+                let (route, body) = hunt.request(at, step);
+                let reply = host.answer(at + FAR_WAY, route, &body);
+                asked += 1;
+                now = at + 2.0 * FAR_WAY;
+                if asked % 3 == 0 {
+                    now += 3.0;
+                    hunt.lost(now);
+                } else {
+                    hunt.told(now, step, &reply).unwrap();
+                }
             }
-            let (route, body) = hunt.request(at, step);
-            let reply = host.answer(at + FAR_WAY, route, &body);
-            assert_ne!(reply["error"], "dug", "the news tell about it later");
-            asked += 1;
-            now = at + 2.0 * FAR_WAY;
-            if asked % 10 == 0 {
-                now += 3.0;
-                hunt.lost(now);
-            } else {
-                hunt.told(now, step, &reply).unwrap();
-            }
+            assert!(points.contains(&host.score) && host.found <= 1, "{} points, {} chests", host.score, host.found);
         }
-        assert!(host.found > 90, "{}", host.found);
     }
 
     #[test]
     fn leaves_when_the_island_is_closed() {
-        let host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 5);
+        let host = host(8, square(3), 5);
         let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
         assert_eq!(hunt.next(1700.0), (1700.0, Step::Look));
         hunt.told(1700.3, Step::Look, &json!({"ok": false, "error": "arena_closed", "msg": "岛关门了"})).unwrap();
@@ -1131,13 +968,12 @@ pub(crate) mod tests {
 
     #[test]
     fn tells_how_the_contest_goes() {
-        let host = Host::new(1000.0, [540.0, 60.0], 1.2, 8, square(3), Flags::Follow, 5);
+        let host = host(8, square(3), 5);
         let mut hunt = Hunt::new(&host.contest, &host.rules, 1);
         assert_eq!(hunt.standing(990.0), "挖宝大赛马上开始");
-        let news = |me: Value| json!({"ok": true, "dig": {"game": "g1", "seq": 0, "whole": true, "phase": "play", "pits": [], "opens": [], "boss": null, "me": me, "top": []}});
+        let news = |me: Value| json!({"ok": true, "dig": {"game": "g1", "seq": 0, "whole": true, "phase": "play", "pits": [], "boss": null, "me": me, "top": []}});
         hunt.told(1010.0, Step::Look, &news(json!({"score": 0, "chests": 0, "rank": null}))).unwrap();
         assert_eq!(hunt.standing(1010.0), "挖宝大赛进行中，还剩 9 分 50 秒");
-        hunt.told(1288.0, Step::Look, &news(json!({"score": 312, "chests": 70, "rank": 4}))).unwrap();
-        assert_eq!(hunt.standing(1288.4), "挖宝 312 分，第 4 名，还剩 5 分 11 秒");
+        assert_eq!(hunt.standing(1288.4), "挖宝大赛进行中，还剩 5 分 11 秒");
     }
 }

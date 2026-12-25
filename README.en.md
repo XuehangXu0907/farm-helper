@@ -38,7 +38,7 @@ The game itself is only in Chinese, so the app translates the names of crops, an
 | Orders | Delivers as soon as everything is there, loads the ship, swaps orders that lose money or cannot be done. For the guild orders that a whole server fills together, it delivers in one go once there is enough for a share of the reward |
 | Trade | Sells what is left over, buys what orders are missing, sells to players who are looking for something, runs your stall |
 | Fishing | Fishes, lands big fish, joins the fishing contest (only the casts that are free and still pay) |
-| Mine & diving | Mines, smelts bars, upgrades the pickaxe, dives, joins the daily treasure contest (goes home with the prize for taking part, or digs until the end for a better place) |
+| Mine & diving | Mines, smelts bars, upgrades the pickaxe, dives, joins the daily treasure contest (goes home with the prize for taking part and does not compete for a place) |
 | Neighbors | Steals crops, helps with watering, makes friends, leaves poops at friends. You can tick people it must never steal from and set how many seconds it waits between two thefts |
 | Rewards & upgrades | Check-in, tasks, achievements, mailbox, museum, upgrades, heroes |
 | Money | Where gold comes from and where it goes, down to every single entry |
