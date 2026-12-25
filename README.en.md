@@ -4,7 +4,7 @@
 
 A Windows app that looks after farms in the Chinese browser game 托子的小警察农场. Paste the link of your farm, and it harvests, plants, waters, tends animals, delivers orders, fishes and mines, as far as you switch it on. It keeps going when you close its window: the icon is in the tray, at the right end of the taskbar.
 
-**[Download the latest FarmHelper.exe](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe)** · [All versions and release notes](https://github.com/XuehangXu0907/farm-helper/releases) · [Report a problem](https://github.com/XuehangXu0907/farm-helper/issues)
+**[Download the latest FarmHelper.exe](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe)** · [Release notes](https://github.com/XuehangXu0907/farm-helper/releases) · [Report a problem](https://github.com/XuehangXu0907/farm-helper/issues)
 
 ![Overview: how long each crop, animal and machine still takes, what the orders are missing, and what was earned today](docs/overview.en.png)
 

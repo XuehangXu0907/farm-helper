@@ -4,7 +4,7 @@
 
 网页游戏「托子的小警察农场」的 Windows 挂机工具。粘贴你的农场链接，它就按你打开的开关收菜、播种、浇水、照看动物、交订单、钓鱼、下矿。关掉窗口它也继续跑，图标在任务栏右边的托盘里。
 
-**[下载最新版 FarmHelper.exe](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe)** · [所有版本和更新说明](https://github.com/XuehangXu0907/farm-helper/releases) · [反馈问题](https://github.com/XuehangXu0907/farm-helper/issues)
+**[下载最新版 FarmHelper.exe](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe)** · [更新说明](https://github.com/XuehangXu0907/farm-helper/releases) · [反馈问题](https://github.com/XuehangXu0907/farm-helper/issues)
 
 ![总览：菜地、动物和机器各剩多少时间，订单还缺什么，今天赚了多少](docs/overview.png)
 

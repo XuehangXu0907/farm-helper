@@ -4,7 +4,7 @@
 
 중국 웹 게임 「托子的小警察农场」의 농장을 대신 돌봐 주는 Windows용 앱입니다. 농장 링크를 붙여넣으면, 켜 둔 스위치에 따라 수확, 파종, 물주기, 동물 돌보기, 주문 납품, 낚시, 채굴을 알아서 합니다. 창을 닫아도 계속 돌아가며, 아이콘은 작업 표시줄 오른쪽 트레이에 있습니다.
 
-**[최신 버전 FarmHelper.exe 다운로드](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe)** · [모든 버전과 업데이트 내역](https://github.com/XuehangXu0907/farm-helper/releases) · [문제 신고](https://github.com/XuehangXu0907/farm-helper/issues)
+**[최신 버전 FarmHelper.exe 다운로드](https://github.com/XuehangXu0907/farm-helper/releases/latest/download/FarmHelper.exe)** · [업데이트 내역](https://github.com/XuehangXu0907/farm-helper/releases) · [문제 신고](https://github.com/XuehangXu0907/farm-helper/issues)
 
 ![한눈에 보기: 작물, 동물, 기계의 남은 시간, 주문에 부족한 물건, 오늘 번 골드](docs/overview.ko.png)
 
