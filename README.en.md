@@ -55,7 +55,9 @@ It follows the current rules of the game. When they change, some things may stop
 
 When you close or minimize the window, the app moves into the tray and the farms go on. To really stop it, right-click the icon in the tray and choose **Quit and stop the farms**.
 
-To start it in the tray together with Windows: press `Win + R`, enter `shell:startup`, create a shortcut to `FarmHelper.exe` in the folder that opens, then open the properties of the shortcut and add a space and `--tray` at the end of **Target**.
+To start it in the tray together with Windows, turn on **Start with Windows** on the page **Settings**. After you sign in, it runs without opening a window, and the farms go on with the switches you chose. If you move the program to another folder, open it there once, and it remembers the new place.
+
+If you followed the earlier instructions and put a shortcut into the startup folder, there is nothing to do: the switch shows that it is on, and turning it off also deletes the shortcut.
 
 ## Automatic updates
 
@@ -84,7 +86,7 @@ Before 1.6.0, these files were next to the program. If it is in Downloads or on 
 | `language.json`, `window.json`, `update.json` | The language, the size of the window, whether updates are automatic |
 | `farm-helper-browser` … in the folder for temporary files | The data of Edge in the background, which also has the link of your farm |
 
-So don't pass these files on. To share the app, send the download link above. If you don't need the app any more, quit it from the tray, then delete the program, the folder above, those in the folder for temporary files, and the shortcut that starts it with Windows. It writes nothing into the registry.
+So don't pass these files on. To share the app, send the download link above. If you don't need the app any more, turn **Start with Windows** off, quit it from the tray, then delete the program, the folder above and those in the folder for temporary files. All it writes into the registry is the entry that starts it with Windows, and that goes away with the switch.
 
 ## Building it yourself
 

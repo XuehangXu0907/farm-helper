@@ -8,6 +8,7 @@ mod tests;
 mod version;
 
 use crate::autos::{self, Auto};
+use crate::autostart::Autostart;
 use crate::bot::{self, lock, now, Config, Shared, State};
 use crate::home;
 use crate::income;
@@ -108,6 +109,7 @@ pub struct App {
     current: usize,
     size: window::Memory,
     updates: Updates,
+    autostart: Autostart,
     /// Kept so the icon goes away with the window.
     tray: Option<Tray>,
     /// Nobody asked to see the window, so it goes into the tray once it is there.
@@ -172,7 +174,7 @@ fn close_to_tray(ctx: &egui::Context, keep: bool) {
 impl App {
     fn draw(&mut self, ctx: &egui::Context) {
         let tabs: Vec<Tab> = self.farms.iter().map(FarmView::tab).collect();
-        match self.farms[self.current].show(ctx, &tabs, self.current, &self.updates) {
+        match self.farms[self.current].show(ctx, &tabs, self.current, &self.updates, &self.autostart) {
             Some(Wish::Show(farm)) => {
                 // The other farm opens at the same page, so both are easy to compare.
                 (self.farms[farm].page, self.farms[farm].shown) = (self.farms[self.current].page, self.farms[self.current].shown);
@@ -184,9 +186,9 @@ impl App {
         }
     }
 
-    pub fn new(farms: Vec<(State, Sender<()>)>, size: window::Memory, updates: Updates, tray: Option<Tray>, into_tray: bool) -> Self {
+    pub fn new(farms: Vec<(State, Sender<()>)>, size: window::Memory, updates: Updates, autostart: Autostart, tray: Option<Tray>, into_tray: bool) -> Self {
         let farms = farms.into_iter().map(|(state, wake)| FarmView::new(state, wake)).collect();
-        Self { farms, current: 0, size, updates, tray, into_tray }
+        Self { farms, current: 0, size, updates, autostart, tray, into_tray }
     }
 
     /// Hides the window that nobody asked to see. eframe shows it with its first frame, and would give it the keyboard if it was
@@ -520,7 +522,7 @@ impl FarmView {
         Tab { name, link: shared.config.farm_url.clone(), level: shared.level, gold: shared.gold, failed }
     }
 
-    fn show(&mut self, ctx: &egui::Context, tabs: &[Tab], current: usize, updates: &Updates) -> Option<Wish> {
+    fn show(&mut self, ctx: &egui::Context, tabs: &[Tab], current: usize, updates: &Updates, autostart: &Autostart) -> Option<Wish> {
         let state = self.state.clone();
         let mut guard = lock(&state);
         let shared = &mut *guard;
@@ -572,7 +574,7 @@ impl FarmView {
                     changed |= match PAGES.iter().find(|(page, _)| *page == self.page) {
                         Some((_, parts)) => self.parts(ui, shared, parts),
                         None if self.page == SWITCHES => all_switches(ui, shared),
-                        None if self.page == SETTINGS => self.settings(ui, shared, &others, updates, &mut wish),
+                        None if self.page == SETTINGS => self.settings(ui, shared, &others, updates, autostart, &mut wish),
                         None => {
                             self.overview(ui, shared, wide);
                             false
@@ -748,7 +750,15 @@ impl FarmView {
         changed
     }
 
-    fn settings(&mut self, ui: &mut Ui, shared: &mut Shared, others: &[&str], updates: &Updates, wish: &mut Option<Wish>) -> bool {
+    fn settings(
+        &mut self,
+        ui: &mut Ui,
+        shared: &mut Shared,
+        others: &[&str],
+        updates: &Updates,
+        autostart: &Autostart,
+        wish: &mut Option<Wish>,
+    ) -> bool {
         let mut changed = false;
         columns(ui, 2, LEAST_PART, |columns| {
             let ui = &mut columns[0];
@@ -772,6 +782,12 @@ impl FarmView {
                     }
                 }
                 note(ui, "只从应用里移除，网页上的农场不变。");
+            }
+            heading(ui, "启动");
+            let mut on = autostart.is_on();
+            let what = "登录 Windows 后自己在托盘里跑起来，不弹窗口。农场按你选好的开关接着做";
+            if switch(ui, &mut on, "开机自动启动", what) {
+                self.save_error = autostart.set(on).err();
             }
             heading(ui, "设置和日志");
             note(ui, "农场链接、开关和日志都存在一个文件夹里，关机重启不影响。删了里面的文件，就要从头设置。");

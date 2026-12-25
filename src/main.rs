@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod autos;
+mod autostart;
 mod bot;
 mod browser;
 mod bugs;
@@ -58,13 +59,15 @@ fn main() -> eframe::Result {
             // The version before has to come back.
             std::process::exit(1);
         }
-        tray::open_running(PORT);
+        tray::open_running(PORT, &start);
         return Ok(());
     };
 
     home::find(start.took_over);
     lang::start();
     let updates = update::Updates::start(&start);
+    let autostart = autostart::Autostart::here();
+    autostart.follow();
     let farms = bot::saved_farms().into_iter().map(|slot| bot::start(slot, bot::load_config(slot), start.hello())).collect();
     let size = window::Size::load();
     let options = eframe::NativeOptions {
@@ -87,7 +90,7 @@ fn main() -> eframe::Result {
                 }
                 _ => None,
             };
-            Ok(Box::new(ui::App::new(farms, window::Memory::new(size), updates, tray, start.tray)))
+            Ok(Box::new(ui::App::new(farms, window::Memory::new(size), updates, autostart, tray, start.tray)))
         }),
     );
     // Now the next version can start its work.

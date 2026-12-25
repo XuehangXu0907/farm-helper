@@ -679,6 +679,9 @@ Edge 启动太慢 | Edge took too long to start | Edge가 너무 늦게 시작�
 再点一次，从应用里移除 | click again to remove it from the app | 한 번 더 누르면 앱에서 제거
 移除这个农场 | remove this farm | 이 농장 제거
 只从应用里移除，网页上的农场不变 | only from the app. The farm itself stays as it is | 앱에서만 제거됩니다. 농장 자체는 그대로입니다
+启动 | startup | 시작
+开机自动启动 | start with Windows | Windows 시작 시 자동 실행
+登录 Windows 后自己在托盘里跑起来，不弹窗口。农场按你选好的开关接着做 | after you sign in, the app runs in the tray without opening a window. The farms go on with the switches you chose | 로그인하면 창을 띄우지 않고 트레이에서 저절로 실행됨. 농장은 골라 둔 스위치대로 계속 돌아감
 设置和日志 | settings and logs | 설정과 로그
 农场链接、开关和日志都存在一个文件夹里，关机重启不影响 | the farm link, the switches and the logs are kept in a folder, also when the computer restarts | 농장 링크, 스위치, 로그는 한 폴더에 저장되어 컴퓨터를 다시 켜도 그대로입니다
 删了里面的文件，就要从头设置 | if you delete the files in there, you have to set up everything again | 안에 있는 파일을 지우면 처음부터 다시 설정해야 합니다

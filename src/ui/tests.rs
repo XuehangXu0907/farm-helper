@@ -1,6 +1,7 @@
 //! Drives the window without a screen: it is clicked by the text that it shows.
 
 use super::*;
+use crate::autostart::tests::Computer;
 use crate::bot::{Config, Crop, Neighbor, Plot};
 use crate::costs;
 use crate::home;
@@ -71,7 +72,8 @@ fn tracks(shape: &Shape, found: &mut Vec<Rect>) {
 
 impl Window {
     fn new(farms: Vec<(State, Sender<()>)>, width: f32) -> Self {
-        let window = Self { ctx: egui::Context::default(), app: App::new(farms, Default::default(), Updates::at(Stage::default(), true).0, None, false), width, scale: 1.0, commands: vec![] };
+        let app = App::new(farms, Default::default(), Updates::at(Stage::default(), true).0, Autostart::nowhere(), None, false);
+        let window = Self { ctx: egui::Context::default(), app, width, scale: 1.0, commands: vec![] };
         theme::apply(&window.ctx);
         window
     }
@@ -324,6 +326,24 @@ fn the_player_finds_the_folder_with_the_settings() {
     let mut window = Window::new(vec![farm], 820.0);
     window.click("设置");
     assert!(window.shows("设置和日志") && window.shows("打开文件夹"));
+}
+
+#[test]
+fn the_player_decides_whether_the_app_starts_with_windows() {
+    let (computer, (farm, worker)) = (Computer::new("window"), busy_farm(0, "甲"));
+    let mut window = Window::new(vec![farm], 820.0);
+    window.click("设置");
+    let flip = |window: &mut Window| {
+        let texts = window.texts();
+        let (_, place) = texts.iter().find(|(text, _)| text.starts_with("开机自动启动")).expect("there is a switch");
+        window.click_at(place.center());
+        let failed = window.texts().iter().any(|(text, _)| text.starts_with("设置没有保存"));
+        (window.app.autostart.is_on(), failed)
+    };
+    assert_eq!(flip(&mut window), (false, true), "Windows did not accept it");
+    window.app.autostart = computer.program("FarmHelper.exe");
+    assert_eq!([(); 3].map(|()| flip(&mut window)), [(true, false), (false, false), (true, false)]);
+    assert!(worker.try_recv().is_err(), "the farm has nothing to do with it");
 }
 
 #[test]

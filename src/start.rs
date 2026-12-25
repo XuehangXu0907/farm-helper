@@ -2,7 +2,7 @@
 
 use crate::update::VERSION;
 
-const TRAY: &str = "--tray";
+pub const TRAY: &str = "--tray";
 const TOOK_OVER: &str = "--took-over";
 const FAILED: &str = "--failed";
 const WINDOW: &str = "--window";
