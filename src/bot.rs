@@ -2558,7 +2558,8 @@ mod tests {
 
     #[test]
     fn digs_for_the_first_chest_in_the_treasure_contest_and_does_nothing_else_meanwhile() {
-        let start = now() + 1.5;
+        // Whole seconds as in the game. One in ten others is not the same any more after its way through JSON.
+        let start = now().ceil() + 1.0;
         let mut host = Host::new(start, [22.0, 3.0], 0.15, 60, |most, _| most <= 3, 4);
         host.blur = 60.0;
         let (mut bot, host, asked) = digger(70, true, host);
