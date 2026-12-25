@@ -67,7 +67,7 @@ pub fn save(name: &str, text: &str) -> Result<(), String> {
 }
 
 /// The file stays as it was until the new one is complete, even when the computer is switched off meanwhile.
-fn replace(file: &Path, text: &str) -> std::io::Result<()> {
+pub fn replace(file: &Path, text: &str) -> std::io::Result<()> {
     let fresh = file.with_extension("new");
     let written = File::create(&fresh).and_then(|mut new| new.write_all(text.as_bytes()).and_then(|()| new.sync_all()));
     written.and_then(|()| std::fs::rename(&fresh, file)).or_else(|_| {

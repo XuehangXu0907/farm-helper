@@ -16,6 +16,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_VIRUS_DELETED, ERROR_VIRUS_INFECTED};
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
@@ -34,6 +35,7 @@ const LARGEST: u64 = 200 << 20; // No program of ours is larger, in bytes
 const AWAY: Duration = Duration::from_secs(5 * 60); // Nobody uses the computer when nothing was touched for this long
 const PATIENCE: Duration = Duration::from_secs(30); // For a program that only has to tell its version
 const TRIAL: Duration = Duration::from_secs(30); // A new version that runs for this long will not break at the start
+const REST: i64 = 3 * 24 * 60 * 60; // For a version that did not run here, in seconds. A false alarm may be corrected by then
 const CLOSING: Duration = Duration::from_secs(15); // For the window of this version. The new one waits twice as long
 
 /// A version that can be downloaded.
@@ -84,8 +86,50 @@ struct Progress {
     stage: Stage,
     /// The player does not want to wait for a better moment.
     hurry: bool,
-    /// A version that did not run here. It is not tried again by itself.
-    refused: Option<String>,
+    refused: Option<Refused>,
+    /// Where the settings are saved.
+    file: PathBuf,
+}
+
+/// A version that did not run here, maybe because of a virus scanner, and when that was. It is not tried again by itself for a
+/// while, because the scanner would give the same alarm each time.
+#[derive(Clone, Serialize, Deserialize)]
+struct Refused {
+    version: String,
+    at: i64,
+}
+
+impl Refused {
+    fn holds(&self, version: &str) -> bool {
+        self.version == version && bot::now() as i64 - self.at < REST
+    }
+}
+
+impl Progress {
+    /// Goes on from what was saved in this file the last time.
+    fn read(file: PathBuf, start: &Start) -> Self {
+        let saved = std::fs::read_to_string(&file).unwrap_or_default();
+        let Settings { auto, refused } = serde_json::from_str(&saved).unwrap_or_default();
+        let mut progress = Self { auto, refused, file, ..Default::default() };
+        if let Some(version) = &start.failed {
+            progress.refuse(version);
+            progress.stage = Stage::Failed(start.hello());
+        } else if let Some(Refused { version, .. }) = progress.refused.as_ref().filter(|last| is_newer(&last.version, VERSION)) {
+            progress.stage = Stage::Failed(format!("{version} 在这台电脑上没能用，先不自动下载了。想再试，就点「检查更新」"));
+        }
+        progress
+    }
+
+    fn refuse(&mut self, version: &str) {
+        self.refused = Some(Refused { version: version.into(), at: bot::now() as i64 });
+        // At worst it is tried once more after the next start.
+        let _ = self.save();
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let text = serde_json::to_string(&Settings { auto: self.auto, refused: self.refused.clone() }).map_err(|e| e.to_string())?;
+        home::replace(&self.file, &text).map_err(|error| format!("{SETTINGS}: {error}"))
+    }
 }
 
 fn lock(progress: &Mutex<Progress>) -> MutexGuard<'_, Progress> {
@@ -218,7 +262,7 @@ impl Scout {
         let result = loaded.and_then(|()| {
             check(&fresh, &release.version).map_err(|error| {
                 // It is complete, so it would be the same an hour later.
-                lock(&self.progress).refused = Some(release.version.clone());
+                lock(&self.progress).refuse(&release.version);
                 format!("{} 用不了：{error}", release.version)
             })
         });
@@ -238,7 +282,7 @@ impl Scout {
         }
         let stage = match self.latest() {
             Ok(Some(release)) if is_newer(&release.version, VERSION) => {
-                let refused = lock(&self.progress).refused.as_ref() == Some(&release.version);
+                let refused = lock(&self.progress).refused.as_ref().is_some_and(|last| last.holds(&release.version));
                 if before == Stage::Ready(release.clone()) || refused && !by_hand {
                     before
                 } else if auto && !refused {
@@ -285,9 +329,18 @@ impl Scout {
     }
 }
 
+/// Why Windows did not start a new program. A virus scanner that does not know it yet may stop it or take it away.
+fn reason(error: &std::io::Error) -> String {
+    match error.raw_os_error().map(|code| code as u32) {
+        Some(ERROR_VIRUS_INFECTED | ERROR_VIRUS_DELETED) => "杀毒软件拦下了它".into(),
+        Some(ERROR_FILE_NOT_FOUND) => "下载好的文件不见了，可能被杀毒软件删掉了".into(),
+        _ => format!("Windows 不让它运行（{error}）"),
+    }
+}
+
 /// Makes sure that Windows lets a new program run, and that it is the version it should be.
 fn check(program: &Path, version: &str) -> Result<(), String> {
-    let refused = |error: std::io::Error| format!("Windows 不让它运行（{error}）");
+    let refused = |error: std::io::Error| reason(&error);
     let mut command = Command::new(program);
     command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = command.spawn().map_err(refused)?;
@@ -379,11 +432,13 @@ pub fn see_off() {
 #[serde(default)]
 struct Settings {
     auto: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refused: Option<Refused>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { auto: true }
+        Self { auto: true, refused: None }
     }
 }
 
@@ -395,11 +450,7 @@ pub struct Updates {
 
 impl Updates {
     pub fn start(start: &Start) -> Self {
-        let settings: Settings =
-            serde_json::from_str(&std::fs::read_to_string(home::file(SETTINGS)).unwrap_or_default()).unwrap_or_default();
-        let stage = if start.failed.is_some() { Stage::Failed(start.hello()) } else { Stage::default() };
-        let progress = Progress { auto: settings.auto, stage, hurry: false, refused: start.failed.clone() };
-        let progress = Arc::new(Mutex::new(progress));
+        let progress = Arc::new(Mutex::new(Progress::read(home::file(SETTINGS), start)));
         let (ask, asked) = channel();
         let shared = progress.clone();
         std::thread::spawn(move || match Scout::new(shared.clone()) {
@@ -427,8 +478,7 @@ impl Updates {
         if auto {
             self.look();
         }
-        let text = serde_json::to_string(&Settings { auto }).map_err(|e| e.to_string())?;
-        home::save(SETTINGS, &text)
+        lock(&self.progress).save()
     }
 
     pub fn look(&self) {
@@ -453,9 +503,13 @@ impl Updates {
 
     /// Starts the new version in the place of this one. Returns whether this one has to end now.
     pub fn take_over(&self, start: Start) -> bool {
+        self.make_way(std::env::current_exe(), start)
+    }
+
+    fn make_way(&self, exe: std::io::Result<PathBuf>, start: Start) -> bool {
         let mut progress = lock(&self.progress);
         let Stage::Ready(release) = progress.stage.clone() else { return false };
-        let started = std::env::current_exe().and_then(|exe| hand_over(&exe, &start));
+        let started = exe.and_then(|exe| hand_over(&exe, &start));
         let error = match started.map(|child| (child, NEXT.lock())) {
             Ok((child, Ok(mut next))) => {
                 *next = Some((child, release.version, start));
@@ -464,8 +518,9 @@ impl Updates {
                 return true;
             }
             Ok((_, Err(error))) => error.to_string(),
-            Err(error) => error.to_string(),
+            Err(error) => reason(&error),
         };
+        progress.refuse(&release.version);
         (progress.stage, progress.hurry) = (Stage::Failed(format!("没能换上 {}：{error}", release.version)), false);
         false
     }
@@ -476,7 +531,8 @@ impl Updates {
     /// Nobody looks for new versions here. The receiver gets what the player asks for.
     pub fn at(stage: Stage, auto: bool) -> (Self, Receiver<Ask>) {
         let (ask, asked) = channel();
-        (Self { progress: Arc::new(Mutex::new(Progress { auto, stage, ..Default::default() })), ask }, asked)
+        let progress = Progress { auto, stage, file: home::file(SETTINGS), ..Default::default() };
+        (Self { progress: Arc::new(Mutex::new(progress)), ask }, asked)
     }
 }
 
@@ -595,6 +651,8 @@ mod tests {
         let broken = file.with_file_name("broken.exe");
         std::fs::write(&broken, "no program at all").unwrap();
         assert!(check(&broken, "1.2.3").unwrap_err().contains("Windows"));
+        assert_eq!(check(&file.with_file_name("gone.exe"), "1.2.3").unwrap_err(), "下载好的文件不见了，可能被杀毒软件删掉了");
+        assert_eq!(reason(&std::io::Error::from_raw_os_error(225)), "杀毒软件拦下了它");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
@@ -655,6 +713,70 @@ mod tests {
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 
+    /// Offers version 99.0.0 with this program. The receiver hears about each download.
+    fn offer(program: &'static [u8]) -> (Source, Receiver<()>) {
+        let (load, loads) = channel();
+        let source = github(move |address| match address {
+            "/latest" => (200, reply("v99.0.0", program).to_string().into()),
+            _ => {
+                load.send(()).unwrap();
+                (200, program.into())
+            }
+        });
+        (source, loads)
+    }
+
+    #[test]
+    fn a_version_that_a_virus_scanner_took_away_is_not_loaded_again() {
+        let exe = installed("taken");
+        // It was downloaded and checked, and vanished while it waited for the right moment.
+        let updates = Updates::at(Stage::Ready(Release::of("99.0.0")), true).0;
+        lock(&updates.progress).file = exe.with_file_name(SETTINGS);
+        assert!(!updates.make_way(Ok(exe.clone()), Start::default()));
+        assert_eq!(updates.stage(), Stage::Failed("没能换上 99.0.0：下载好的文件不见了，可能被杀毒软件删掉了".into()));
+        assert!(exe.exists(), "this version stays usable");
+        let (source, loads) = offer(b"no program");
+        Scout { source, agent: ureq::Agent::new(), exe: exe.clone(), progress: updates.progress.clone() }.step(None);
+        assert_eq!(loads.try_iter().count(), 0, "the same alarm would come every hour");
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_restart_does_not_bring_the_same_alarm_back() {
+        let exe = installed("restart");
+        let file = exe.with_file_name(SETTINGS);
+        let start = || {
+            let (source, loads) = offer(b"no program");
+            (scout(source, &exe, Progress::read(file.clone(), &Start::default())), loads)
+        };
+        let (before, loads) = start();
+        assert_eq!(stage(&before), Stage::default());
+        before.step(None);
+        assert_eq!(loads.try_iter().count(), 1);
+        let (after, loads) = start();
+        assert!(matches!(stage(&after), Stage::Failed(why) if why.starts_with("99.0.0 在这台电脑上没能用")), "{:?}", stage(&after));
+        after.step(None);
+        assert_eq!(loads.try_iter().count(), 0, "the same alarm would come after each start");
+        after.step(Some(Ask::Look));
+        assert!(matches!(stage(&after), Stage::Found(_)), "the player can try it once more");
+        // False alarms are corrected after some days.
+        std::fs::write(&file, json!({"auto": true, "refused": {"version": "99.0.0", "at": bot::now() as i64 - REST - 1}}).to_string()).unwrap();
+        let (later, loads) = start();
+        later.step(None);
+        assert_eq!(loads.try_iter().count(), 1);
+        // The version that runs now got here in another way.
+        std::fs::write(&file, json!({"auto": true, "refused": {"version": VERSION, "at": bot::now() as i64}}).to_string()).unwrap();
+        assert_eq!(stage(&start().0), Stage::default());
+        // It took over, but ended at once, so this version came back.
+        std::fs::remove_file(&file).unwrap();
+        let back = Progress::read(file.clone(), &Start { failed: Some("99.0.0".into()), ..Default::default() });
+        assert!(back.auto && matches!(back.stage, Stage::Failed(why) if why.contains("没能启动")));
+        let (after, loads) = start();
+        after.step(None);
+        assert_eq!(loads.try_iter().count(), 0);
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
     #[test]
     fn looks_by_itself_only_when_the_player_wants_that() {
         let exe = installed("auto");
@@ -665,7 +787,7 @@ mod tests {
         off.step(Some(Ask::Look));
         assert!(matches!(stage(&off), Stage::Found(release) if release.version == "99.0.0"), "the player decides about the rest");
         // The same version again after it did not run here.
-        let refused = Progress { auto: true, refused: Some("99.0.0".into()), stage: Stage::Failed("99.0.0 没能启动".into()), ..Default::default() };
+        let refused = Progress { auto: true, refused: Some(Refused { version: "99.0.0".into(), at: bot::now() as i64 }), stage: Stage::Failed("99.0.0 没能启动".into()), ..Default::default() };
         let refused = scout(source(), &exe, refused);
         refused.step(None);
         assert_eq!(stage(&refused), Stage::Failed("99.0.0 没能启动".into()));

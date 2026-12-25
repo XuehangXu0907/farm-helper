@@ -1118,6 +1118,8 @@ fn the_settings_tell_about_new_versions() {
     says(seen(Stage::Ready(new()), true, true), "农场做完手上的事，就换上 99.0.0。", &[]);
     says(seen(Stage::TakenOver, true, false), "正在换上新版。", &[]);
     says(seen(Stage::Failed("没能检查更新：网络问题".into()), true, false), "没能检查更新：网络问题", &["检查更新"]);
+    let stopped = "99.0.0 在这台电脑上没能用，先不自动下载了。想再试，就点「检查更新」";
+    says(seen(Stage::Failed(stopped.into()), true, false), stopped, &["检查更新"]);
 }
 
 #[test]
