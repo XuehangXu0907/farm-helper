@@ -12,7 +12,7 @@ use crate::menu::{self, Place, Request, Section};
 use crate::mine;
 use crate::plan;
 use crate::thefts::Theft;
-use crate::treasure::{Hunt, Step};
+use crate::treasure::{prize, Hunt, Step};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -98,6 +98,8 @@ pub struct Config {
     pub contest: bool,
     /// The daily contest on the island.
     pub treasure: bool,
+    /// Goes home from it with the first points. They are enough for the prize that everybody gets for taking part.
+    pub treasure_join: bool,
     pub upgrade: bool,
     pub buy_plots: bool,
     pub claim_rewards: bool,
@@ -175,6 +177,7 @@ impl Default for Config {
             land_big_fish: false,
             contest: false,
             treasure: false,
+            treasure_join: true,
             upgrade: false,
             buy_plots: false,
             claim_rewards: false,
@@ -365,6 +368,10 @@ fn read_config(text: &str) -> serde_json::Result<Config> {
     // The treasure contest came later than the one for fishing. Whoever takes part in that one also wants to be in this one.
     if settings["treasure"].is_null() && settings["contest"].is_boolean() {
         settings["treasure"] = settings["contest"].clone();
+    }
+    // A choice from before there was this switch does not turn it off.
+    if settings["treasure_join"].is_null() {
+        settings["chosen"].as_array_mut().into_iter().for_each(|chosen| chosen.push("treasure_join".into()));
     }
     serde_json::from_value(settings)
 }
@@ -1512,7 +1519,7 @@ impl Bot {
     /// Digs for treasure until there is nothing more to win. Everything else waits until then.
     fn hunt_treasure(&mut self, contest: &Value) -> Result<(), String> {
         let rules = lock(&self.state).catalog["dig"].clone();
-        let mut hunt = Hunt::new(contest, &rules);
+        let mut hunt = Hunt::new(contest, &rules, now().to_bits());
         let mut trace = trace(&home::file(TRACE), lock(&self.state).slot, contest);
         // Each answer tells the time of the game a little differently, which must not bring two strikes closer together.
         let (time, began) = (self.game_time(), Instant::now());
@@ -1523,6 +1530,7 @@ impl Bot {
         let mut trouble = false;
         while self.config().treasure && !self.paused() && !lock(&self.state).leaving {
             self.run_requests();
+            hunt.join = self.config().treasure_join;
             lock(&self.state).contest = hunt.standing(clock());
             let (at, step) = hunt.next(clock());
             if step == Step::Leave {
@@ -1570,8 +1578,8 @@ impl Bot {
             return;
         }
         self.result_due = None;
-        let (rank, gold) = (menu::number(&last["me"]["rank"]), menu::number(&last["me"]["gold"]));
-        let prize = if gold > 0 { format!("，奖 {} 金币", menu::grouped(gold)) } else { String::new() };
+        let rank = menu::number(&last["me"]["rank"]);
+        let prize = prize(&last["me"], &lock(&self.state).catalog);
         if rank > 0 {
             self.log(&format!("挖宝大赛：第 {rank} 名{prize}"));
         }
@@ -2534,7 +2542,7 @@ mod tests {
     /// A farm on the day of a treasure contest. The game tells what was asked of it, and what the window showed then.
     fn digger(slot: usize, treasure: bool, host: Host) -> (Bot, Arc<Mutex<Host>>, Receiver<(String, String, String)>) {
         let _ = std::fs::remove_file(log_file(slot));
-        let config = Config { farm_url: format!("{FARM_PREFIX}test"), treasure, ..Default::default() };
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), treasure, treasure_join: false, ..Default::default() };
         let state: State = Arc::new(Mutex::new(Shared { slot, config, ..Default::default() }));
         let (host, (seen, asked)) = (Arc::new(Mutex::new(host)), channel());
         let (game_host, shared) = (host.clone(), state.clone());
@@ -2544,7 +2552,7 @@ mod tests {
             let _ = seen.send((route.to_owned(), shown.status.clone(), shown.contest.clone()));
             drop(shown);
             if route.is_empty() {
-                let catalog = json!({"dig": host.rules, "items": {}});
+                let catalog = json!({"dig": host.rules, "items": {}, "supplies": [{"id": "fertilizer", "name": "肥料"}]});
                 return json!({"now": now(), "me": {"plots": [], "level": 9}, "dig": host.contest, "catalog": catalog});
             }
             host.answer(now(), route, body)
@@ -2594,6 +2602,34 @@ mod tests {
     }
 
     #[test]
+    fn goes_home_with_the_prize_for_taking_part_and_works_on() {
+        let start = now() - 2.0;
+        let mut host = Host::new(start, [22.0, 3.0], 0.15, 500, |most, _| most <= 3, Flags::Follow, 4);
+        host.blur = 60.0;
+        host.rules["join"] = json!(["fertilizer", 3]);
+        let (mut bot, host, asked) = digger(76, true, host);
+        lock(&bot.state).config.treasure_join = true;
+        bot.check().unwrap();
+        let (digs, score) = {
+            let host = host.lock().unwrap();
+            assert_eq!((host.found, host.mine, host.left), (1, 0, true), "one chest is enough");
+            (host.digs, host.score)
+        };
+        assert!(now() < start + 22.0 && lock(&bot.state).contest.is_empty(), "the others still dig");
+        let [entry] = &entries(&bot)[..] else { panic!("{:?}", entries(&bot)) };
+        assert!(entry.starts_with(&format!("挖宝大赛：挖了 {digs} 下，开了 1 个宝箱（")) && entry.ends_with(&format!("，得 {score} 分")), "{entry}");
+
+        // It does not go back while the contest still runs.
+        let _ = asked.try_iter().count();
+        bot.check().unwrap();
+        assert_eq!(asked.try_iter().map(|(route, ..)| route).collect::<Vec<_>>(), [""]);
+        host.lock().unwrap().contest["last"] = json!({"start": start, "top": [], "me": {"rank": 41, "score": score, "chests": 1, "gold": 0}});
+        bot.check().unwrap();
+        assert_eq!(entries(&bot)[1..], ["挖宝大赛：第 41 名，参与奖 肥料 ×3"]);
+        let _ = std::fs::remove_file(log_file(76));
+    }
+
+    #[test]
     fn writes_a_contest_down_only_when_there_is_a_folder_for_it() {
         let (folder, contest) = (home::file("trace-test"), json!({"start": 1_798_171_200.0}));
         let _ = std::fs::remove_dir_all(&folder);
@@ -2615,12 +2651,16 @@ mod tests {
     }
 
     #[test]
-    fn leaves_the_island_when_the_switch_is_turned_off_or_a_new_version_waits() {
-        let stops: [(usize, fn(&mut Shared)); 2] = [(73, |shared| shared.config.treasure = false), (74, |shared| shared.leaving = true)];
+    fn leaves_the_island_when_the_player_has_had_enough_or_a_new_version_waits() {
+        let stops: [(usize, fn(&mut Shared)); 3] = [
+            (73, |shared| shared.config.treasure = false),
+            (74, |shared| shared.leaving = true),
+            (77, |shared| shared.config.treasure_join = true),
+        ];
         std::thread::scope(|threads| {
             for (slot, stop) in stops {
                 threads.spawn(move || {
-                    let mut host = Host::new(now() - 2.0, [30.0, 60.0], 0.15, 8, |most, _| most <= 3, Flags::Follow, 4);
+                    let mut host = Host::new(now() - 2.0, [30.0, 60.0], 0.15, 500, |most, _| most <= 3, Flags::Follow, 4);
                     host.blur = 60.0;
                     let (mut bot, host, _asked) = digger(slot, true, host);
                     let (state, began) = (bot.state.clone(), Instant::now());
@@ -2767,5 +2807,10 @@ mod tests {
         let digs = |settings: &str| read_config(settings).unwrap().treasure;
         assert!(digs(r#"{"contest": true}"#) && !digs(r#"{"contest": false}"#) && !digs("{}"));
         assert!(!digs(r#"{"contest": true, "treasure": false}"#) && digs(r#"{"contest": false, "treasure": true}"#));
+        // The prize for taking part is enough, unless the player wants more. This also holds for a choice that comes back later.
+        let config = read_config(r#"{"treasure": true, "chosen": ["treasure"]}"#).unwrap();
+        assert!(config.treasure_join && config.chosen.unwrap().contains("treasure_join"));
+        let config = read_config(r#"{"treasure": true, "treasure_join": false, "chosen": ["treasure"]}"#).unwrap();
+        assert!(!config.treasure_join && !config.chosen.unwrap().contains("treasure_join"));
     }
 }

@@ -594,7 +594,7 @@ mod tests {
     }
 
     /// Lines of the log and of the pages, with names that nobody has.
-    const LINES: [(&str, &str, &str); 43] = [
+    const LINES: [(&str, &str, &str); 44] = [
         ("买肥料：买了 5 个肥料（25 金币）", "Buy fertilizer: bought fertilizer ×5 (25 gold)", "비료 구매: 비료 5개 구매함(25골드)"),
         ("买动物：买了一只母蚯蚓（27 金币），记得喂饲料", "Buy animal: bought a female earthworm (27 gold), remember to give it feed", "동물 구매: 지렁이 암컷 구매함(27골드), 사료 주는 것 잊지 말기"),
         ("买缺的货（羊毛 ×2，112 金币）：买了 小满 的 2 个羊毛，花了 112 金币", "Buy missing goods (wool ×2, 112 gold): bought wool ×2 from 小满, for 112 gold", "부족한 물건 구매(양털 2개, 112골드): 小满에게서 양털 2개 구매함, 112골드 씀"),
@@ -632,6 +632,7 @@ mod tests {
         ("今天还有 1 次，氧气 57 秒，最深能到海草林", "1 left today, 57 s of oxygen, deepest place: kelp forest", "오늘 1번 남음, 산소 57초, 해초 숲까지 갈 수 있음"),
         ("挖宝大赛：挖了 320 下，开了 87 个宝箱（大 9 个，中 26 个，小 52 个），得 372 分，第 2 名", "Treasure contest: 320 digs, opened 87 chests (9 big, 26 medium, 52 small), 372 points, place 2", "보물찾기 대회: 320번 팜, 보물 상자 87개 엶(큰 것 9개, 중간 것 26개, 작은 것 52개), 372점, 2위"),
         ("挖宝大赛：第 2 名，奖 1,200 金币", "Treasure contest: place 2, 1,200 gold as a prize", "보물찾기 대회: 2위, 상금 1,200골드"),
+        ("挖宝大赛：第 41 名，参与奖 肥料 ×3", "Treasure contest: place 41, fertilizer ×3 for taking part", "보물찾기 대회: 41위, 참가상 비료 3개"),
         ("装船：装好一箱松露，船长付了 480 金币；货船装满开走了，船长多给了 180 金币", "Load ship: loaded a crate of truffle, the captain paid 480 gold; the ship was full and left, the captain added 180 gold", "배에 싣기: 송로버섯 한 상자 실음, 선장이 480골드 지급; 화물선이 가득 차서 떠남, 선장이 180골드를 더 줌"),
         ("配种（放金蛋，幼崽多一星）：两只锋喙鸟配上了，12 小时后生（用了一个金蛋，保证升一星）（花了 60 金币）", "Breed (with golden egg, one more star for the young): raptor pair mated, young after 12h (with a golden egg, one more star for sure, for 60 gold)", "교배(황금알 넣음, 새끼 별 하나 추가): 칼날부리 두 마리 교배함, 12시간 후 출산(황금알 사용, 별 하나 확실히 추가, 60골드 씀)"),
         ("拉屎 小满：这家地上已经够多了，等主人扫一扫", "Poop at 小满: there are enough here already, wait until the owner sweeps", "똥 싸기 小满: 여기는 이미 충분함, 주인이 치울 때까지 기다리기"),

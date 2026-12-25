@@ -73,7 +73,8 @@ switches! {
     Mine mine "挖矿" "体力够 30 点就去，也炼锭、升级镐子";
     MineFood mine_food "下矿前吃面包" "吃多出来的，吃到当天的上限";
     Dive dive "自动潜水" "在后台打开网页真的去潜";
-    Treasure treasure "挖宝大赛" "整场都挖，期间不收菜不偷菜";
+    Treasure treasure "挖宝大赛" "每天一场，在岛上时不收菜不偷菜";
+    TreasureJoin treasure_join "拿到参与奖就走" "有分就有参与奖，挖到第一个宝箱就回来。关掉就整场都挖，争名次";
     Steal steal "偷菜" "菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷";
     Help help "帮邻居浇水" "看邻居时顺手浇，用完每天的次数";
     Friends friends "自动加好友" "有人申请就同意。每 10 分钟逛一家外面的农场，8 级以上还在玩的就发申请，3 天没回应就撤回。好友的菜也能偷";
@@ -93,6 +94,7 @@ impl Auto {
             Auto::BuyFertilizer => &[Auto::Fertilize],
             Auto::PlantForOrders => &[Auto::Plant],
             Auto::MineFood => &[Auto::Mine],
+            Auto::TreasureJoin => &[Auto::Treasure],
             Auto::LandBigFish => &[Auto::Fish, Auto::Contest],
             _ => &[],
         }

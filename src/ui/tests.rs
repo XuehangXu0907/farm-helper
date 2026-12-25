@@ -23,7 +23,7 @@ const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
 const EVERY_PAGE: [&str; 13] =
     ["总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "邻居", "奖励和升级", "收支", "设置"];
 /// Each switch with the setting that it must change.
-const SWITCHES: [(&str, &str); 41] = [
+const SWITCHES: [(&str, &str); 42] = [
     ("收获", "harvest"), ("播种", "plant"), ("浇水", "water"), ("施肥", "fertilize"), ("买肥料", "buy_fertilizer"),
     ("先种订单缺的菜", "plant_for_orders"), ("开新地", "buy_plots"), ("采集和打扫", "gather"), ("抓虫", "bugs"),
     ("照看动物", "tend_animals"), ("喂零食", "treats"), ("买动物、扩栏位", "buy_animals"), ("换更好的动物", "swap_animals"),
@@ -31,8 +31,8 @@ const SWITCHES: [(&str, &str); 41] = [
     ("交订单、装货船", "deliver_orders"), ("换掉差的订单", "skip_orders"), ("买订单缺的货", "market"), ("摆摊", "stall"),
     ("卖给求购的人", "sell_wanted"), ("交公会订单", "club"),
     ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("挖矿", "mine"),
-    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"), ("偷菜", "steal"), ("帮邻居浇水", "help"),
-    ("自动加好友", "friends"), ("给好友拉屎", "poop"),
+    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"), ("拿到参与奖就走", "treasure_join"),
+    ("偷菜", "steal"), ("帮邻居浇水", "help"), ("自动加好友", "friends"), ("给好友拉屎", "poop"),
     ("领奖励", "claim_rewards"), ("凑每日任务的货", "tasks"), ("捐给博物馆", "donate"), ("买升级", "upgrade"),
     ("解锁英雄", "heroes"), ("去健身房", "gym"),
 ];
@@ -458,6 +458,12 @@ fn tells_when_the_next_treasure_contest_is_and_how_the_last_one_went() {
     assert!(window.shows("第 2 名，1,372 分，奖 800 金币"));
     lock(&state).treasure = last(json!({"rank": 14, "score": 96, "chests": 20, "gold": 0}));
     assert!(window.shows("第 14 名，96 分"));
+    lock(&state).catalog = json!({"dig": {"join": ["fertilizer", 3]}, "supplies": [{"id": "fertilizer", "name": "肥料"}]});
+    assert!(window.shows("第 14 名，96 分，参与奖 肥料 ×3"));
+    // The farm is home again while the others still dig.
+    let me = json!({"rank": 31, "score": 3, "chests": 1});
+    lock(&state).treasure = json!({"start": time - 60, "end": time + 540, "me": me, "last": null});
+    assert!(window.shows("这一场") && window.shows("第 31 名，3 分，参与奖 肥料 ×3") && !window.shows("下一场"));
 
     let standing = "挖宝 312 分，第 4 名，还剩 5 分 11 秒";
     lock(&state).contest = standing.into();

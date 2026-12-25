@@ -1,6 +1,6 @@
 [package]
 name = "farm-helper"
-version = "1.7.1"
+version = "1.8.0"
 edition = "2021"
 description = "Looks after your farms in the web game 托子的小警察农场"
 license = "MIT"
