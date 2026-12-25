@@ -34,7 +34,7 @@ The game itself is only in Chinese, so the app translates the names of crops, an
 | --- | --- |
 | Field | Harvest, plant, water, fertilize, buy fertilizer, open new plots, gather, clean up, catch bugs. You choose the crop, or let it pick the one that earns the most |
 | Ranch | Collect, feed and pat, buy animals and feed, swap animals for better ones, breed, change and train pets |
-| Workshop | Keeps the machines busy: first what orders need, then what earns the most |
+| Workshop | Keeps the machines busy: first what orders need, then what earns the most. That can be goods that another player asks for and pays well |
 | Orders | Delivers as soon as everything is there, loads the ship, swaps orders that lose money or cannot be done. For the guild orders that a whole server fills together, it delivers in one go once there is enough for a share of the reward |
 | Trade | Sells what is left over, buys what orders are missing, sells to players who are looking for something, runs your stall |
 | Fishing | Fishes, lands big fish, joins the fishing contest (only the casts that are free and still pay) |

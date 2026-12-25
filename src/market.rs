@@ -3,7 +3,7 @@
 use crate::bot::{Config, UPGRADE_RESERVE};
 use crate::eta::{self, Served, Time};
 use crate::menu::{act, is_true, item_info, list, needs, number, text, Request};
-use crate::plan::{hoarded, may_sell, needed, pick_parts, recipe, reserved, stock_of, Outlook, SELL_VALUE};
+use crate::plan::{hoarded, making, may_sell, needed, pick_parts, recipe, reserved, stock_of, Chance, Outlook, BREAD, SELL_VALUE};
 use crate::worth::Worth;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -17,6 +17,7 @@ const MAX_WANT: i64 = 200; // The game allows no more in one request
 const PICK_GAIN: f64 = 1.1; // Gold that the next pick adds for each energy, from a simulation of the upper floors
 const ORE_WAIT: f64 = 24.0 * 3600.0; // Bars whose ore is still in the mine are taken to need this long
 const FEE: f64 = 0.05; // The game's share of what other players pay
+const SELL_TO: &str = "/want_sell";
 const STALL_PRICE: f64 = 1.5;
 const STALL_MIN_BASE: i64 = 10; // Cheaper goods are not worth a place on the stall
 const STALL_MIN_VALUE: i64 = 50; // Nor are so few of them
@@ -235,21 +236,63 @@ pub fn received(catalog: &Value, want: &Value, count: i64) -> i64 {
 pub fn sale(catalog: &Value, want: &Value, count: i64) -> Request {
     let goods = format!("{} ×{count}，到手 {} 金币", name(catalog, text(&want["item"])), received(catalog, want, count));
     let body = json!({"pid": want["pid"], "slot": want["slot"], "count": count});
-    Request { name: format!("卖给 {}（{goods}）", text(&want["name"])), route: "/want_sell", body }
+    Request { name: format!("卖给 {}（{goods}）", text(&want["name"])), route: SELL_TO, body }
+}
+
+/// What other players ask for and the app may sell. Those who pay most come first.
+fn wanted<'a>(game: &'a Value, catalog: &Value, config: &Config) -> Vec<&'a Value> {
+    let others = list(&game["wants_market"]).filter(|w| w["pid"] != game["me"]["pid"]);
+    let mut wants: Vec<&Value> = others.filter(|w| may_sell(catalog, config, text(&w["item"]))).collect();
+    wants.sort_by_key(|w| -number(&w["price"]));
+    wants
+}
+
+/// How many of an item other players cannot have: what the farm uses up itself, and the dear goods that wait for orders.
+/// The mine's bread for tomorrow does not count, because a machine bakes it tomorrow.
+fn own_use(me: &Value, catalog: &Value, config: &Config, item: &str) -> i64 {
+    needed(me, catalog, config, item, true).max(hoarded(me, catalog, item))
+}
+
+/// Gold a minute of a machine that works for somebody who asks for goods, if they pay more than the shop. Without any
+/// profit in the shop it is not worth the risk, because the request can be gone when the goods are ready.
+pub fn made_for(worth: &Worth, me: &Value, catalog: &Value, want: &Value) -> Option<f64> {
+    let (recipe, count) = (recipe(me, catalog, text(&want["item"]))?, number(&want["n"]).max(1));
+    let (shop, rate) = (worth.recipe(recipe), worth.recipe_for(recipe, received(catalog, want, count) as f64 / count as f64));
+    (shop > 0.0 && rate > shop).then_some(rate)
+}
+
+/// What the machines can make for other players. What the farm needs of it itself comes first, but bread for the mine is
+/// baked anyway. `todo` holds the sales of what is there already.
+pub fn asked<'a>(game: &'a Value, catalog: &Value, config: &Config, outlook: &Outlook, todo: &[Request]) -> Vec<Chance<'a>> {
+    let (me, mut spare, mut asked) = (&game["me"], HashMap::new(), Vec::new());
+    let (worth, keep) = (Worth::new(me, catalog, config), reserved(me, catalog, outlook));
+    for want in wanted(game, catalog, config) {
+        let item = text(&want["item"]);
+        let Some(rate) = made_for(&worth, me, catalog, want) else { continue };
+        let spare: &mut i64 = spare.entry(item).or_insert_with(|| {
+            let there = (stock_of(&outlook.stock, item) + making(me, item) - stock_of(&keep, item)).max(0);
+            let rest = there - own_use(me, catalog, config, item);
+            if item == BREAD { rest.max(0) } else { rest }
+        });
+        let sale = todo.iter().find(|r| r.route == SELL_TO && r.body["pid"] == want["pid"] && r.body["slot"] == want["slot"]);
+        let open = number(&want["n"]) - sale.map_or(0, |r| number(&r.body["count"]));
+        if *spare >= 0 {
+            let used = open.min(*spare);
+            *spare -= used;
+            asked.push(Chance { item, rate, count: open - used, asked: true });
+        }
+    }
+    asked
 }
 
 /// Sells what other players ask for when they pay no less than it is worth to the farm: in the shop, or as a part of
-/// something better. Those who pay most come first. The dear goods that wait for orders are not for sale.
+/// something better. The dear goods that wait for orders are not for sale.
 pub fn sales<'a>(game: &'a Value, catalog: &Value, config: &Config, outlook: &mut Outlook<'a>) -> Vec<Request> {
     let (me, mut todo) = (&game["me"], Vec::new());
     let (worth, keep) = (Worth::new(me, catalog, config), reserved(me, catalog, outlook));
-    let others = list(&game["wants_market"]).filter(|w| w["pid"] != me["pid"]);
-    let mut wants: Vec<&Value> = others.filter(|w| may_sell(catalog, config, text(&w["item"]))).collect();
-    wants.sort_by_key(|w| -number(&w["price"]));
-    for want in wants {
+    for want in wanted(game, catalog, config) {
         let item = text(&want["item"]);
-        let own_use = needed(me, catalog, config, item).max(hoarded(me, catalog, item));
-        let spare = stock_of(&outlook.stock, item) - stock_of(&keep, item) - own_use;
+        let spare = stock_of(&outlook.stock, item) - stock_of(&keep, item) - own_use(me, catalog, config, item);
         let count = spare.min(number(&want["n"])).max(0);
         let (gold, own) = (received(catalog, want, count), worth.price(item).max(worth.product(item).0) * count as f64);
         if gold >= SELL_VALUE && gold as f64 >= own {
@@ -586,6 +629,20 @@ mod tests {
         assert!(sold(json!({"sweater": 2}), "sweater", 374).is_empty(), "an order pays more than twice the usual price");
         assert_eq!(sold(json!({"sweater": 3}), "sweater", 374), ["/want_sell {count:1,pid:a,slot:1}"]);
         assert_eq!(sold(json!({"wool": 3}), "wool", 72), ["/want_sell {count:3,pid:a,slot:1}"], "there is more in a few hours");
+    }
+
+    #[test]
+    fn makes_dear_goods_for_others_when_there_are_enough_for_the_orders() {
+        let both = |c: &mut Config| (c.sell_wanted, c.make_goods) = (true, true);
+        let made = |sweaters: i64| {
+            let game = asked(json!({"wool": 3, "sweater": sweaters}), vec![want("a", "sweater", 1, 300)]);
+            let mut config = Config { crop: "wheat".into(), ..Default::default() };
+            both(&mut config);
+            automatic(&game, &catalog(), &config).into_iter().map(|r| r.name).collect::<Vec<_>>()
+        };
+        assert_eq!(made(1), ["做毛衣"], "this one waits for an order");
+        assert_eq!(made(2), ["做毛衣（有人求购）"]);
+        assert_eq!(made(3), ["卖给 a（毛衣 ×1，到手 285 金币）", "做毛衣"]);
     }
 
     #[test]

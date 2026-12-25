@@ -62,7 +62,7 @@ impl<'a> Worth<'a> {
     pub fn new(me: &'a Value, catalog: &'a Value, config: &'a Config) -> Self {
         let mut worth = Worth { me, catalog, config, plot: 0.0, machine: 0.0, pen: 0.0, made: None };
         worth.plot = worth.filler().map_or(0.0, |crop| worth.crop(crop)).max(0.0);
-        let made = worth.open().filter(|recipe| worth.at_any_time(recipe)).map(|recipe| (worth.rate(recipe, true), recipe));
+        let made = worth.open().filter(|recipe| worth.at_any_time(recipe)).map(|recipe| (worth.rate(recipe, worth.price(text(&recipe["id"])), true), recipe));
         if let Some((rate, recipe)) = made.max_by(|a, b| a.0.total_cmp(&b.0)).filter(|(rate, _)| *rate > 0.0) {
             (worth.machine, worth.made) = (rate, Some(recipe));
         }
@@ -199,14 +199,19 @@ impl<'a> Worth<'a> {
         (gold, minutes)
     }
 
-    fn rate(&self, recipe: &Value, from_scratch: bool) -> f64 {
+    fn rate(&self, recipe: &Value, price: f64, from_scratch: bool) -> f64 {
         let (gold, minutes) = self.effort(recipe, from_scratch);
-        (self.price(text(&recipe["id"])) - gold) / minutes
+        (price - gold) / minutes
     }
 
     /// Gold a minute of the machines for one piece, with the cost and the time of everything that is missing for it.
     pub fn recipe(&self, recipe: &Value) -> f64 {
-        self.rate(recipe, false)
+        self.recipe_for(recipe, self.price(text(&recipe["id"])))
+    }
+
+    /// The same when somebody pays this much for the piece.
+    pub fn recipe_for(&self, recipe: &Value, price: f64) -> f64 {
+        self.rate(recipe, price, false)
     }
 
     /// Whether a machine never has to wait for this: crops can be grown, and the finds for it lie in the barn. What the
@@ -485,6 +490,7 @@ mod tests {
         close(Worth::new(&stocked, &catalog, &on).recipe(recipe("ketchup")), 3.0 / 10.75); // More than bread, but only while there are carrots
         close(worth.recipe(recipe("ketchup")), (8.0 - 5.0 * worth.grown(crop(&catalog, "carrot"))) / 10.75);
         close(worth.recipe(recipe("cake")), 85.0 / 10.75);
+        close(worth.recipe_for(recipe("bread"), 19.0), 13.0 / 20.75); // What another player pays instead of the shop
         close(worth.grown(crop(&catalog, "carrot")), (1.0 + (24.0 * 0.8395 + 0.75) * 0.26852) / (4.0 * 1.3658));
         assert_eq!([worth.price("bread"), worth.price("soil"), worth.price("nothing")], [11.0, 15.0, 0.0]);
         let mut cheap = catalog.clone();

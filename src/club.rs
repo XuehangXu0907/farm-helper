@@ -48,7 +48,7 @@ pub fn give<'a>(game: &'a Value, catalog: &Value, config: &Config, outlook: &mut
         goods.sort_by(|a, b| (a.2 / a.3).total_cmp(&(b.2 / b.3)));
         let (mut gain, mut gifts) = (PRIZE, Vec::new());
         for (item, most, own, usual) in goods {
-            let own_use = needed(me, catalog, config, item).max(hoarded(me, catalog, item));
+            let own_use = needed(me, catalog, config, item, false).max(hoarded(me, catalog, item));
             let spare = stock_of(&outlook.stock, item) - stock_of(&keep, item) - own_use;
             let count = spare.min(most).min((missing / usual).ceil() as i64);
             if count > 0 {

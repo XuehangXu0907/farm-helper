@@ -41,7 +41,7 @@
 买订单缺的货 | buy what orders lack | 주문에 모자란 물건 구매
 先买摊上的，再挂求购，金币留 2 万 | from stalls first, then by buy request. Always keeps 20,000 gold | 노점에서 먼저 사고, 그다음 구매 요청. 골드 20,000은 남김
 卖给求购的人 | sell to buy requests | 구매 요청에 판매
-扣掉手续费，比自己用和卖商店都不亏才卖，给订单囤的和下矿要的先留着 | only when it brings no less, after the fee, than the shop or your own use. What orders and the mine need is kept | 수수료를 빼고도 직접 쓰거나 상점에 팔 때보다 손해가 아닐 때만. 주문과 광산에 필요한 것은 남김
+扣掉手续费，比自己用和卖商店都不亏才卖，给订单囤的和今天下矿要的先留着。出价高的，机器专门为它做 | only when it brings no less, after the fee, than the shop or your own use. What orders and today's mining need is kept. When somebody pays well, the machines make it for them | 수수료를 빼고도 직접 쓰거나 상점에 팔 때보다 손해가 아닐 때만. 주문과 오늘 광산에 필요한 것은 남김. 값을 잘 쳐주면 기계가 일부러 만듦
 摆摊 | sell at the stall | 노점 판매
 没别的用处的先加价摆，一天没人买再卖掉 | goods without another use go there first at a higher price, and to the shop after a day | 다른 쓸 데가 없는 물건을 먼저 웃돈으로 올리고, 하루 동안 안 팔리면 상점에 판매
 卖掉多余的 | sell spare goods | 남는 물건 판매
@@ -369,6 +369,7 @@
 你没有 | you have none | 없음
 要{} | wants {} | {} 구함
 商店 {#} | shop {} | 상점 {}
+专门做每分钟 {#} 金币 | {} gold/min if you make it | 만들어 팔면 분당 {}골드
 全卖 {#} 金币 | sell all for {} gold | 모두 판매 {}골드
 磨饲料 | grind feed | 사료 갈기
 磨 {#} 个做饲料 | grind {} into feed | {}개 갈아 사료 만들기
@@ -443,6 +444,8 @@
 还不如直接卖原料 | selling the materials pays more | 재료를 그냥 파는 편이 나음
 为它现种不划算 | not worth growing the materials for it | 재료를 새로 기르면 손해
 做成{}合起来有 {#} | {2} as a part of {1} | {1}까지 만들면 {2}
+卖给求购的人有 {#} | {} for a buy request | 구매 요청에 팔면 {}
+有人求购 | for a buy request | 구매 요청용
 卖 {#} 金币 | sells for {} gold | 판매가 {}골드
 
 # Gathering, the mine and diving

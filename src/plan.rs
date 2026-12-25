@@ -30,6 +30,8 @@ const LONG_TERM_LEVEL: i64 = 9; // From here on, nothing else is left that does
 const LONG_TERM_PENS: usize = 6;
 pub const OWN_CROP_PLOTS: usize = 2; // Orders never take these plots, so the machines keep getting wheat
 const OVEN_ROUNDS: i64 = 2; // Wheat for so many loaves is kept growing for each machine
+/// The parts of other goods keep, but a request may be gone tomorrow. So it comes first when it earns nearly as much.
+const CANNOT_WAIT: f64 = 1.1;
 const TASK_MARGIN: f64 = 120.0; // A task has to be done this many seconds before the day ends
 /// The order in which heroes are collected, by the perk they improve. The others help less.
 const HERO_PERKS: [&str; 4] = ["harvest", "soil", "trade", "pasture"];
@@ -500,8 +502,9 @@ fn crafting<'a>(
     if !config.make_goods {
         return;
     }
+    let asked = if config.sell_wanted { market::asked(game, catalog, config, outlook, todo) } else { Vec::new() };
     let mut idle = (list(&me["workshop"]["slots"]).filter(|s| s.is_null()).count() + ready) as i64;
-    let mut make = |item: &str, most: i64, keep: &HashMap<&str, i64>, stock: &mut HashMap<&'a str, i64>| {
+    let mut make = |item: &str, most: i64, why: &str, keep: &HashMap<&str, i64>, stock: &mut HashMap<&'a str, i64>| {
         let Some(recipe) = recipe(me, catalog, item) else { return 0 };
         let left = |part: &String| stock_of(stock, part) - stock_of(keep, part);
         let enough_for = needs(&recipe["needs"]).map(|(part, each)| left(part) / each.max(1)).min().unwrap_or(0);
@@ -518,7 +521,7 @@ fn crafting<'a>(
         if count > 1 {
             body["count"] = json!(count);
         }
-        todo.push(act(format!("做{}", text(&recipe["name"])), body));
+        todo.push(act(format!("做{}{why}", text(&recipe["name"])), body));
         count
     };
     let unready = |s: &&Value| s["recipe"] == BREAD && s["ready_at"].as_f64().is_none_or(|at| at > time(game));
@@ -528,13 +531,13 @@ fn crafting<'a>(
     if config.mine && config.mine_food && energy > 0 && baking == 0 {
         let (eaten, most) = meals_today(&me["mine"], energy);
         if stock_of(&outlook.stock, BREAD) < most - eaten {
-            baking += make(BREAD, 1, &HashMap::new(), &mut outlook.stock) as usize;
+            baking += make(BREAD, 1, "", &HashMap::new(), &mut outlook.stock) as usize;
         }
     }
     // What the better orders still need is not used up for the others.
     let mut keep: HashMap<&str, i64> = HashMap::new();
     for (want, count) in missing(me, outlook) {
-        let made = make(want.item, count, &keep, &mut outlook.stock);
+        let made = make(want.item, count, "", &keep, &mut outlook.stock);
         for (part, count) in parts(me, catalog, want.item, count - made).chain([(want.item, want.count)]) {
             *keep.entry(part).or_default() += count;
         }
@@ -547,22 +550,22 @@ fn crafting<'a>(
     if config.mine {
         for (bar, count) in pick_parts(me) {
             let missing = count - stock_of(&outlook.stock, bar) - making(me, bar);
-            make(bar, missing, &keep, &mut outlook.stock);
+            make(bar, missing, "", &keep, &mut outlook.stock);
         }
         for (bar, count) in needs(&me["mine"]["next_pick"]["needs"]) {
             *keep.entry(bar).or_default() += count;
         }
     }
-    let ranked = ranked_recipes(me, catalog, config, |item| stock_of(&outlook.stock, item) - stock_of(&keep, item));
-    let bread = ranked.iter().rfind(|(item, ..)| *item == BREAD).map(|(_, rate, _)| *rate); // Behind what it could become
+    let ranked = ranked_recipes(me, catalog, config, asked, |item| stock_of(&outlook.stock, item) - stock_of(&keep, item));
+    let bread = ranked.iter().rfind(|chance| chance.item == BREAD).map(|chance| chance.rate); // Behind what it could become
     let owed = |part: &str| stock_of(&outlook.stock, part) < stock_of(&keep, part);
     let bread_waits = recipe(me, catalog, BREAD).is_some_and(|r| needs(&r["needs"]).any(|(part, _)| owed(part)));
-    for (item, rate, most) in ranked {
+    for Chance { item, rate, count, asked } in ranked {
         // The plots kept for wheat feed about as many ovens. Until those are busy, a machine rather waits for bread.
         if bread.is_some_and(|bread| rate < bread) && baking < OWN_CROP_PLOTS && !bread_waits {
             break;
         }
-        let made = make(item, most, &keep, &mut outlook.stock);
+        let made = make(item, count, if asked { "（有人求购）" } else { "" }, &keep, &mut outlook.stock);
         if item == BREAD {
             baking += made as usize;
         }
@@ -570,7 +573,7 @@ fn crafting<'a>(
 }
 
 /// How many machines make this item now.
-fn making(me: &Value, item: &str) -> i64 {
+pub fn making(me: &Value, item: &str) -> i64 {
     list(&me["workshop"]["slots"]).filter(|s| s["recipe"] == item).count() as i64
 }
 
@@ -581,19 +584,31 @@ pub fn pick_parts(me: &Value) -> impl Iterator<Item = (&String, i64)> {
     needs(if allowed { &pick["needs"] } else { &Value::Null })
 }
 
-/// Everything a machine can make at a profit, the gold it adds per minute, and how many are wanted at that rate. The best
-/// comes first. A part of something better counts together with that, as long as the other parts are there.
-fn ranked_recipes<'a>(me: &Value, catalog: &'a Value, config: &Config, spare: impl Fn(&str) -> i64) -> Vec<(&'a str, f64, i64)> {
-    let (worth, mut ranked) = (Worth::new(me, catalog, config), Vec::new());
+/// Something that a machine can make at a profit.
+pub struct Chance<'a> {
+    pub item: &'a str,
+    /// Gold that it adds per minute.
+    pub rate: f64,
+    /// How many are wanted at that rate.
+    pub count: i64,
+    /// Whether they are for other players who ask for them.
+    pub asked: bool,
+}
+
+/// Everything a machine can make at a profit, together with what other players ask for. The best comes first. A part of
+/// something better counts together with that, as long as the other parts are there.
+fn ranked_recipes<'a>(me: &Value, catalog: &'a Value, config: &Config, asked: Vec<Chance<'a>>, spare: impl Fn(&str) -> i64) -> Vec<Chance<'a>> {
+    let (worth, mut ranked) = (Worth::new(me, catalog, config), asked);
     for recipe in list(&catalog["recipes"]).filter(|r| number(&r["level"]) <= number(&me["level"])) {
         let item = text(&recipe["id"]);
         let (rate, there) = (worth.recipe(recipe), spare(item) + making(me, item));
         let steps = worth.steps(item, &spare).into_iter().filter(|step| step.rate > rate);
-        ranked.extend(steps.map(|step| (item, step.rate, step.count - there)));
-        ranked.push((item, rate, i64::MAX));
+        ranked.extend(steps.map(|step| Chance { item, rate: step.rate, count: step.count - there, asked: false }));
+        ranked.push(Chance { item, rate, count: i64::MAX, asked: false });
     }
-    ranked.retain(|(_, rate, count)| *rate > 0.0 && *count > 0);
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    ranked.retain(|chance| chance.rate > 0.0 && chance.count > 0);
+    let place = |chance: &Chance| if chance.asked { chance.rate * CANNOT_WAIT } else { chance.rate };
+    ranked.sort_by(|a, b| place(b).total_cmp(&place(a)));
     ranked
 }
 
@@ -792,14 +807,16 @@ fn for_stars(me: &Value, catalog: &Value, config: &Config, item: &str) -> i64 {
 }
 
 /// How many of an item the farm uses up itself: bread for the mine, parts of the next pick and of better goods, and finds
-/// that tools, goods or the museum need. A rare product gives a young animal a star.
-pub fn needed(me: &Value, catalog: &Value, config: &Config, item: &str) -> i64 {
+/// that tools, goods or the museum need. A rare product gives a young animal a star. The bread is for a whole day, or for
+/// what is left of `today`.
+pub fn needed(me: &Value, catalog: &Value, config: &Config, item: &str, today: bool) -> i64 {
     let eats = item == BREAD && config.mine && config.mine_food;
-    let eaten = if eats { meals_today(&me["mine"], number(&catalog["mine_food"][BREAD])).1 } else { 0 };
+    let (eaten, most) = if eats { meals_today(&me["mine"], number(&catalog["mine_food"][BREAD])) } else { (0, 0) };
+    let bread = if today { most - eaten } else { most };
     let pick = if config.mine { number(&me["mine"]["next_pick"]["needs"][item]) } else { 0 };
     let finds = if is_find(catalog, item) && market::is_useful(me, catalog, item) { KEEP_FINDS } else { 0 };
     let parts = if config.make_goods && recipe(me, catalog, item).is_some() { parts_kept(me, catalog, config, item) } else { 0 };
-    eaten.max(pick + parts).max(finds).max(for_stars(me, catalog, config, item))
+    bread.max(pick + parts).max(finds).max(for_stars(me, catalog, config, item))
 }
 
 /// How many pieces from the machines wait to become something better, if that is as good as anything else a machine can do.
@@ -846,7 +863,7 @@ fn kept(me: &Value, catalog: &Value, config: &Config, item: &str) -> i64 {
     let product = item_info(catalog, item)["kind"] == "product";
     let stock = if product { size * 3 / 2 } else { size.max(hoarded(me, catalog, item)) };
     let one = is_rare(catalog, item) || market::is_missing_in_museum(me, item);
-    stock.max(one.into()).max(needed(me, catalog, config, item))
+    stock.max(one.into()).max(needed(me, catalog, config, item, false))
 }
 
 /// The shop's prices change every day. Selling below the usual price, or goods for less than what is in them, loses gold.
@@ -1235,13 +1252,13 @@ mod tests {
 
     #[test]
     fn keeps_the_bread_for_the_mine_when_others_ask_for_it() {
-        let mut farm = game(0, json!({"barn": {"bread": 12}, "mine": {"meals_max": 10}}));
+        let mut farm = game(0, json!({"barn": {"bread": 12}, "mine": {"meals": 7, "meals_max": 10}}));
         farm["wants_market"] = json!([{"pid": "a", "name": "a", "slot": 0, "item": "bread", "n": 20, "price": 18}]);
         let sold = |mine: bool| {
             let config = config(|c| (c.sell_wanted, c.mine, c.mine_food) = (true, mine, true));
             automatic(&farm, &catalog(), &config).iter().map(|r| number(&r.body["count"])).collect::<Vec<_>>()
         };
-        assert_eq!((sold(true), sold(false)), (vec![2], vec![12]), "ten loaves can be eaten in a day");
+        assert_eq!((sold(true), sold(false)), (vec![9], vec![12]), "three more can be eaten today, and those of tomorrow are baked tomorrow");
     }
 
     #[test]
@@ -1591,6 +1608,70 @@ mod tests {
         assert_eq!(made(0, 1, json!([melting, null])), ["iron_bar 1"], "that one is in a machine already");
         assert_eq!(made(0, 2, json!([melting, null])), ["gold_bar 1"]);
         assert_eq!(made(1, 2, json!([null, null, null])), ["ring 1", "gold_bar 1", "iron_bar 1"]);
+    }
+
+    #[test]
+    fn machines_make_what_other_players_pay_well_for() {
+        // In the shop, bread brings 0.19 gold a minute.
+        let mut catalog = jeweller();
+        catalog["recipes"].as_array_mut().unwrap().push(json!({"id": "bread", "name": "面包", "level": 3, "minutes": 20, "needs": {"wheat": 6}}));
+        catalog["mine_food"] = json!({"bread": 5});
+        let both = config(|c| (c.make_goods, c.sell_wanted) = (true, true));
+        let want = |pid: &str, n: i64, price: i64| json!({"pid": pid, "name": pid, "slot": 1, "item": "bread", "n": n, "price": price});
+        let made = |on: &Config, bread: i64, slots: Value, wants: Value, more: Value| {
+            let mut farm = game(0, json!({"pid": "me", "barn": {"wheat": 60, "iron_ore": 15, "bread": bread}, "workshop": {"slots": slots}}));
+            farm["wants_market"] = wants;
+            more.as_object().into_iter().flatten().for_each(|(key, value)| farm["me"][key] = value.clone());
+            let todo = automatic(&farm, &catalog, on);
+            let crafts = todo.iter().map(|r| &r.body).filter(|b| b["action"] == "craft");
+            crafts.map(|b| format!("{} {}", text(&b["recipe"]), number(&b["count"]).max(1))).collect::<Vec<_>>()
+        };
+        let (free, none) = (json!([null, null, null]), json!({}));
+        assert_eq!(made(&both, 0, free.clone(), json!([want("a", 2, 20)]), none.clone()), ["bread 2", "iron_bar 1"], "0.63 gold a minute after the fee");
+        let mut farm = game(0, json!({"pid": "me", "barn": {"wheat": 6}, "workshop": {"slots": [null]}}));
+        farm["wants_market"] = json!([want("a", 2, 20)]);
+        assert_eq!(automatic(&farm, &catalog, &both)[0].name, "做面包（有人求购）", "the log tells why");
+        let alone = config(|c| c.make_goods = true);
+        assert_eq!(made(&alone, 0, free.clone(), json!([want("a", 2, 20)]), none.clone()), ["iron_bar 3"], "only when switched on");
+        assert_eq!(made(&both, 0, free.clone(), json!([want("a", 2, 14), want("me", 9, 30)]), none.clone()), ["iron_bar 3"], "an iron bar brings more than bread for 14");
+        assert_eq!(made(&both, 0, free.clone(), json!([want("a", 2, 17)]), none.clone()), ["bread 2", "iron_bar 1"], "0.48 instead of 0.50, but the ore can wait");
+        assert_eq!(made(&both, 0, free.clone(), json!([want("a", 2, 16)]), none.clone()), ["iron_bar 3"], "0.43 is too little");
+        // One loaf is sold now and one is in the oven.
+        let oven = json!([{"recipe": "bread", "ready_at": 9000}, null, null, null]);
+        assert_eq!(made(&both, 1, oven.clone(), json!([want("a", 3, 20)]), none.clone()), ["bread 1", "iron_bar 2"], "no more than somebody asks for");
+        assert_eq!(made(&both, 0, oven, json!([want("a", 1, 19), want("b", 1, 20)]), none.clone()), ["bread 1", "iron_bar 2"], "one of them gets that from the oven");
+        assert_eq!(made(&both, 2, free.clone(), json!([want("a", 2, 20)]), none.clone()), ["iron_bar 3"], "both are sold now");
+        assert_eq!(made(&both, 0, free.clone(), json!([want("a", 1, 19), want("b", 1, 20)]), none.clone()), ["bread 1", "bread 1", "iron_bar 1"], "one for each of them");
+        let order = json!({"orders": [{"slot": 0, "id": "a", "ready": true, "value": 9, "gold": 90, "items": {"bread": 1}}]});
+        assert_eq!(made(&both, 0, free.clone(), json!([want("a", 1, 20)]), order), ["bread 1", "bread 1", "iron_bar 1"], "the first one is for the order");
+        let hungry = config(|c| (c.make_goods, c.sell_wanted, c.mine, c.mine_food) = (true, true, true, true));
+        let mine = json!({"mine": {"meals": 9, "meals_max": 10}});
+        assert_eq!(made(&hungry, 0, free, json!([want("a", 1, 20)]), mine), ["bread 1", "bread 1", "iron_bar 1"], "the first one is for the mine");
+    }
+
+    #[test]
+    fn makes_nothing_for_others_that_the_shop_would_not_take_either() {
+        // An iron bar is worth less than its ore, and whoever asks for it may be gone when it is ready.
+        let made = |ore: i64| {
+            let mut catalog = jeweller();
+            catalog["recipes"][1]["needs"] = json!({"iron_ore": ore});
+            let on = config(|c| (c.make_goods, c.sell_wanted) = (true, true));
+            let mut farm = game(0, json!({"pid": "me", "barn": {"iron_ore": 15}, "workshop": {"slots": [null]}}));
+            farm["wants_market"] = json!([{"pid": "a", "name": "a", "slot": 1, "item": "iron_bar", "n": 1, "price": 900}]);
+            automatic(&farm, &catalog, &on).into_iter().map(|r| r.name).collect::<Vec<_>>()
+        };
+        assert!(made(12).is_empty(), "120 gold of ore for 110");
+        assert_eq!(made(10), ["做（有人求购）"]);
+    }
+
+    #[test]
+    fn makes_goods_for_an_order_and_for_a_request_at_once() {
+        let on = config(|c| (c.make_goods, c.sell_wanted) = (true, true));
+        let order = json!([{"slot": 0, "id": "a", "ready": true, "value": 9, "gold": 900, "items": {"iron_bar": 1}}]);
+        let mut farm = game(0, json!({"pid": "me", "barn": {"iron_ore": 20}, "workshop": {"slots": [null, null, null]}, "orders": order}));
+        farm["wants_market"] = json!([{"pid": "a", "name": "a", "slot": 1, "item": "iron_bar", "n": 1, "price": 200}]);
+        let made: Vec<String> = automatic(&farm, &jeweller(), &on).into_iter().map(|r| r.name).collect();
+        assert_eq!(made, ["做", "做（有人求购）", "做"], "one for each of them, and one for the shop");
     }
 
     #[test]

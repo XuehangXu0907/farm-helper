@@ -617,12 +617,21 @@ impl Lister<'_> {
                 (None, 0) => cannot("你没有"),
                 (None, count) => ask(label(count), market::sale(self.catalog, want, count)),
             };
-            let detail = format!("要{}，商店 {shop}，你有 {has} 个", priced(want));
-            others.push((good.is_none(), Row { of_player: true, ..offer(text(&want["name"]), detail, vec![choice]) }));
+            let mut detail = format!("要{}，商店 {shop}，你有 {has} 个", priced(want));
+            let made = self.made_for(want);
+            if let Some(rate) = made {
+                detail += &format!("，专门做每分钟 {rate:.2} 金币");
+            }
+            let fold = if made.is_some() { Fold::Never } else { Fold::Impossible };
+            others.push((good.is_none() && made.is_none(), Row { of_player: true, fold, ..row(text(&want["name"]), detail, vec![choice]) }));
         }
         others.sort_by_key(|(bad, _)| *bad);
         rows.extend(others.into_iter().map(|(_, row)| row));
         rows
+    }
+
+    fn made_for(&self, want: &Value) -> Option<f64> {
+        market::made_for(&self.worth, self.me, self.catalog, want).filter(|_| want["pid"] != self.me["pid"])
     }
 
     fn barn(&self) -> Vec<Row> {
@@ -788,16 +797,17 @@ impl Lister<'_> {
     fn recipes(&self) -> Vec<Row> {
         let free = list(&self.me["workshop"]["slots"]).any(Value::is_null);
         let known = list(&self.catalog["recipes"]).filter(|r| self.me["workshop"].is_object() && number(&r["level"]) <= self.level);
-        // A part of something better is worth as much as both together.
-        let with_step = |recipe| {
+        // A part of something better is worth as much as both together, and other players may pay more than the shop.
+        let rated = |recipe| {
             let (rate, steps) = (self.worth.recipe(recipe), self.worth.steps(text(&recipe["id"]), |item| self.worth.there(item)));
-            let best = steps.into_iter().max_by(|a, b| a.rate.total_cmp(&b.rate)).filter(|step| step.rate > rate);
-            (recipe, rate, best)
+            let step = steps.into_iter().max_by(|a, b| a.rate.total_cmp(&b.rate)).filter(|step| step.rate > rate);
+            let asked = list(&self.game["wants_market"]).filter(|w| w["item"] == recipe["id"]).filter_map(|w| self.made_for(w)).max_by(f64::total_cmp);
+            let best = asked.into_iter().chain(step.as_ref().map(|step| step.rate)).fold(rate, f64::max);
+            (recipe, rate, step, asked, best)
         };
-        let mut known: Vec<(&Value, f64, Option<Step>)> = known.map(with_step).collect();
-        let best = |(_, rate, step): &(&Value, f64, Option<Step>)| step.as_ref().map_or(*rate, |step| step.rate);
-        known.sort_by(|a, b| best(b).total_cmp(&best(a)).then(b.1.total_cmp(&a.1)));
-        let to_row = |(recipe, rate, step): (&Value, f64, Option<Step>)| {
+        let mut known: Vec<_> = known.map(rated).collect();
+        known.sort_by(|a, b| b.4.total_cmp(&a.4).then(b.1.total_cmp(&a.1)));
+        let to_row = |(recipe, rate, step, asked, _): (&Value, f64, Option<Step>, Option<f64>, f64)| {
             let make = act("加工", json!({"action": "craft", "recipe": recipe["id"]}));
             // Waiting for a machine does not help while something is missing.
             let choice = match (self.enough(&recipe["needs"]), free) {
@@ -815,6 +825,9 @@ impl Lister<'_> {
             };
             if let Some(step) = step {
                 profit += &format!("，做成{}合起来有 {:.2}", self.name(text(&step.goal["id"])), step.rate);
+            }
+            if let Some(rate) = asked {
+                profit += &format!("，卖给求购的人有 {rate:.2}");
             }
             let detail = format!("{}，{minutes}，卖 {}，{profit}", self.needs_text(&recipe["needs"]), gold(price.round() as i64));
             offer(text(&recipe["name"]), detail, vec![choice])
@@ -1227,17 +1240,27 @@ mod tests {
         let want = |name: &str, item: &str, n: i64, price: i64| json!({"pid": name, "name": name, "slot": 1, "item": item, "n": n, "price": price});
         let (mut game, mut catalog) = earning_farm(|me| (me["pid"], me["barn"]) = (json!("me"), json!({"egg": 3, "bread": 2})));
         catalog["items"].as_array_mut().unwrap().iter_mut().for_each(|item| item["kind"] = json!("goods"));
-        game["wants_market"] = json!([want("乙", "bread", 9, 5), want("甲", "down", 1, 40), want("丙", "egg", 2, 20), want("me", "egg", 5, 20)]);
+        game["wants_market"] = json!([want("乙", "bread", 9, 5), want("甲", "down", 1, 40), want("丙", "egg", 2, 20), want("me", "egg", 5, 20), want("me", "bread", 5, 24), want("丁", "bread", 143, 20)]);
         let config = Config::default();
         let rows = sections(&game, &catalog, &config).into_iter().find(|s| s.title == "求购和摆摊").unwrap().rows;
         let told: Vec<_> = rows.iter().map(|r| (r.name.as_str(), r.detail.as_str(), r.choices[0].label.as_str())).collect();
-        assert_eq!(told, [("丙", "要鸡蛋 ×2，每个 20 金币，商店 12，你有 3 个", "卖 2 个 38 金币"), ("乙", "要面包 ×9，每个 5 金币，商店 10，你有 2 个", "卖 2 个 9 金币"),
+        assert_eq!(told, [("丙", "要鸡蛋 ×2，每个 20 金币，商店 12，你有 3 个", "卖 2 个 38 金币"), ("丁", "要面包 ×143，每个 20 金币，商店 10，你有 2 个，专门做每分钟 0.63 金币", "卖 2 个 38 金币"),
+            ("乙", "要面包 ×9，每个 5 金币，商店 10，你有 2 个", "卖 2 个 9 金币"),
             ("甲", "要鹅绒 ×1，每个 40 金币，商店 24，你有 0 个", "你没有")], "what pays off comes first");
-        assert_eq!(rows.iter().map(|r| (r.is_todo(&config), r.is_folded())).collect::<Vec<_>>(), [(true, false), (false, false), (false, true)]);
+        assert_eq!(rows.iter().map(|r| (r.is_todo(&config), r.is_folded())).collect::<Vec<_>>(), [(true, false), (true, false), (false, false), (false, true)]);
+        catalog["items"].as_array_mut().unwrap().push(json!({"id": "omelet", "name": "蛋饼", "kind": "goods", "today": 30}));
+        catalog["recipes"].as_array_mut().unwrap().push(json!({"id": "omelet", "name": "蛋饼", "level": 3, "minutes": 60, "needs": {"egg": 1}}));
+        let recipes = rows_of(&sections(&game, &catalog, &config), "配方");
+        assert!(recipes[0].1.ends_with("，每分钟 0.19 金币，卖给求购的人有 0.63"), "{:?}", recipes[0]);
+        assert_eq!([recipes[0].0.as_str(), recipes[1].0.as_str()], ["面包", "蛋饼"], "0.30 is less than what somebody pays for bread");
         assert!(!rows[0].is_todo(&Config { sell_wanted: true, ..config }), "the app sells it with the next check");
-        assert_eq!(rows[1].choices[0].kind, Kind::Spend, "it asks again before a bad deal");
-        let request = rows[1].choices[0].request.as_ref().unwrap();
+        assert_eq!(rows[2].choices[0].kind, Kind::Spend, "it asks again before a bad deal");
+        let request = rows[2].choices[0].request.as_ref().unwrap();
         assert_eq!((request.route, &request.body), ("/want_sell", &json!({"pid": "乙", "slot": 1, "count": 2})));
+        game["me"]["barn"] = json!({});
+        let rows = sections(&game, &catalog, &Config::default()).into_iter().find(|s| s.title == "求购和摆摊").unwrap().rows;
+        let told: Vec<_> = rows.iter().map(|r| (r.name.as_str(), r.is_folded())).collect();
+        assert_eq!(told, [("丁", false), ("乙", true), ("甲", true), ("丙", true)], "what is worth making stays in sight");
     }
 
     #[test]

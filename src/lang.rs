@@ -593,7 +593,7 @@ mod tests {
     }
 
     /// Lines of the log and of the pages, with names that nobody has.
-    const LINES: [(&str, &str, &str); 45] = [
+    const LINES: [(&str, &str, &str); 46] = [
         ("买肥料：买了 5 个肥料（25 金币）", "Buy fertilizer: bought fertilizer ×5 (25 gold)", "비료 구매: 비료 5개 구매함(25골드)"),
         ("买动物：买了一只母蚯蚓（27 金币），记得喂饲料", "Buy animal: bought a female earthworm (27 gold), remember to give it feed", "동물 구매: 지렁이 암컷 구매함(27골드), 사료 주는 것 잊지 말기"),
         ("买缺的货（羊毛 ×2，112 金币）：买了 小满 的 2 个羊毛，花了 112 金币", "Buy missing goods (wool ×2, 112 gold): bought wool ×2 from 小满, for 112 gold", "부족한 물건 구매(양털 2개, 112골드): 小满에게서 양털 2개 구매함, 112골드 씀"),
@@ -604,6 +604,7 @@ mod tests {
         ("偷菜：被 小满 家的看门狗咬住，这次什么都没偷到", "Steal: bitten by the watchdog of 小满, got nothing this time", "서리: 小满 농장의 경비견에게 물림, 이번에는 빈손"),
         ("出错：收获：农场暂时连不上，过一会儿再试", "Error: harvest: the farm cannot be reached right now, try again in a while", "오류: 수확: 지금은 농장에 연결할 수 없음, 잠시 후 다시 시도"),
         ("加好友 小满：申请发给 小满 了", "Add friend 小满: request sent to 小满", "친구 추가 小满: 小满에게 신청 보냄"),
+        ("做面包（有人求购）：开始做面包 ×2", "Make bread (for a buy request): started to make bread ×2", "빵 만들기(구매 요청용): 빵 2개 만들기 시작함"),
         ("卖给 小满（鹅绒 ×2，到手 56 金币）：卖给 小满 2 个鹅绒，到手 56 金币", "Sell to 小满 (goose down ×2, 56 gold after the fee): sold goose down ×2 to 小满, 56 gold after the fee", "小满에게 판매(거위 솜털 2개, 실수령 56골드): 小满에게 거위 솜털 2개 판매함, 실수령 56골드"),
         ("大鱼：少见 桃花鱼 0.39 kg · 卖了 12 金图鉴新收录+3 分", "Big fish: uncommon peach blossom fish 0.39 kg · sold for 12 gold, new in the fish book, 3 points", "대어: 고급 복사꽃 물고기 0.39 kg · 12골드에 판매, 도감에 새로 등록, 3점"),
         ("大鱼：深海鱼王 海怪巨鱿王 拉上来了 · 1,600 金 · 300 经验", "Big fish: landed kraken king, king of the deep sea · 1,600 gold · 300 XP", "대어: 심해의 왕 바다괴물 오징어왕 끌어올림 · 1,600골드 · 경험치 300"),
