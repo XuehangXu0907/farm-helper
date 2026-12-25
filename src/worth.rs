@@ -2,7 +2,7 @@
 
 use crate::bot::{Config, AUTO_CROP};
 use crate::menu::{is_true, item_info, list, needs, number, text};
-use crate::plan::{BREAD, MAX_PLANT_COST};
+use crate::plan::{self, is_find, BREAD, MAX_PLANT_COST};
 use serde_json::{json, Value};
 
 /// Minutes from something being ready until the app has used its place again.
@@ -23,6 +23,17 @@ pub struct Round {
     pub minutes: f64,
     /// Gold for the seed and the fertilizer.
     pub cost: f64,
+}
+
+/// Something that a machine can go on to make from a piece that it has made.
+pub struct Step<'a> {
+    pub goal: &'a Value,
+    /// Gold a minute of the machines for both together.
+    pub rate: f64,
+    /// The same for the second one only, when the piece could be sold instead.
+    pub last: f64,
+    /// For so many pieces the other parts are there.
+    pub count: i64,
 }
 
 #[derive(Clone, Copy)]
@@ -51,16 +62,7 @@ impl<'a> Worth<'a> {
     pub fn new(me: &'a Value, catalog: &'a Value, config: &'a Config) -> Self {
         let mut worth = Worth { me, catalog, config, plot: 0.0, machine: 0.0, pen: 0.0, made: None };
         worth.plot = worth.filler().map_or(0.0, |crop| worth.crop(crop)).max(0.0);
-        let open = list(&catalog["recipes"]).filter(|r| number(&r["level"]) <= number(&me["level"]));
-        // Only crops can be grown for a machine at any time. What the animals give is worth a machine of its own.
-        let made = open.filter_map(|recipe| {
-            let parts = needs(&recipe["needs"]).map(|(item, count)| {
-                let crop = worth.unlocked().find(|c| c["id"] == item.as_str())?;
-                Some(count as f64 * worth.price(item).max(worth.grown(crop)))
-            });
-            let parts = parts.sum::<Option<f64>>()?;
-            Some(((worth.price(text(&recipe["id"])) - parts) / (part(&recipe["minutes"]) + GAP), recipe))
-        });
+        let made = worth.open().filter(|recipe| worth.at_any_time(recipe)).map(|recipe| (worth.rate(recipe, true), recipe));
         if let Some((rate, recipe)) = made.max_by(|a, b| a.0.total_cmp(&b.0)).filter(|(rate, _)| *rate > 0.0) {
             (worth.machine, worth.made) = (rate, Some(recipe));
         }
@@ -91,6 +93,12 @@ impl<'a> Worth<'a> {
     fn unlocked(&self) -> impl Iterator<Item = &'a Value> {
         let level = number(&self.me["level"]);
         list(&self.catalog["crops"]).filter(move |c| number(&c["level"]) <= level)
+    }
+
+    /// What the machines can make at this level.
+    fn open(&self) -> impl Iterator<Item = &'a Value> {
+        let level = number(&self.me["level"]);
+        list(&self.catalog["recipes"]).filter(move |r| number(&r["level"]) <= level)
     }
 
     /// How many are harvested for each one that stands on a plot.
@@ -165,10 +173,69 @@ impl<'a> Worth<'a> {
         if round.goods > 0.0 { (round.cost + round.minutes * self.plot) / round.goods } else { f64::INFINITY }
     }
 
-    /// Gold a minute of a machine with this recipe, when its parts could be sold instead.
+    /// How many of an item are there. The parts of the next pick are only for that.
+    pub fn there(&self, item: &str) -> i64 {
+        let pick = if self.config.mine { number(&self.me["mine"]["next_pick"]["needs"][item]) } else { 0 };
+        (number(&self.me["barn"][item]) - pick).max(0)
+    }
+
+    /// Gold for the parts of one piece, and minutes of machines. What is there could be sold instead, and what is missing has
+    /// to be grown or made first. From scratch, everything has to be.
+    fn effort(&self, recipe: &Value, from_scratch: bool) -> (f64, f64) {
+        let (mut gold, mut minutes) = (0.0, part(&recipe["minutes"]) + GAP);
+        for (item, count) in needs(&recipe["needs"]) {
+            let there = if from_scratch { 0 } else { count.min(self.there(item)) };
+            let (cost, time) = if let Some(crop) = self.unlocked().find(|c| c["id"] == item.as_str()) {
+                (self.price(item).max(self.grown(crop)), 0.0)
+            } else if let Some(recipe) = plan::recipe(self.me, self.catalog, item) {
+                self.effort(recipe, from_scratch)
+            } else {
+                (self.price(item), 0.0)
+            };
+            let missing = (count - there) as f64;
+            gold += there as f64 * self.price(item) + missing * cost;
+            minutes += missing * time;
+        }
+        (gold, minutes)
+    }
+
+    fn rate(&self, recipe: &Value, from_scratch: bool) -> f64 {
+        let (gold, minutes) = self.effort(recipe, from_scratch);
+        (self.price(text(&recipe["id"])) - gold) / minutes
+    }
+
+    /// Gold a minute of the machines for one piece, with the cost and the time of everything that is missing for it.
     pub fn recipe(&self, recipe: &Value) -> f64 {
-        let parts: f64 = needs(&recipe["needs"]).map(|(item, count)| count as f64 * self.price(item)).sum();
-        (self.price(text(&recipe["id"])) - parts) / (part(&recipe["minutes"]) + GAP)
+        self.rate(recipe, false)
+    }
+
+    /// Whether a machine never has to wait for this: crops can be grown, and the finds for it lie in the barn. What the
+    /// animals give is worth a machine of its own.
+    fn at_any_time(&self, recipe: &Value) -> bool {
+        needs(&recipe["needs"]).all(|(item, count)| {
+            self.unlocked().any(|c| c["id"] == item.as_str())
+                || plan::recipe(self.me, self.catalog, item).is_some_and(|r| self.at_any_time(r))
+                || is_find(self.catalog, item) && self.there(item) >= count
+        })
+    }
+
+    /// What can become of a piece that a machine makes. `spare` tells how many of the other parts nothing else needs.
+    pub fn steps(&self, item: &str, spare: impl Fn(&str) -> i64) -> Vec<Step<'a>> {
+        let Some(recipe) = plan::recipe(self.me, self.catalog, item) else { return Vec::new() };
+        let (gold, minutes) = self.effort(recipe, false);
+        let goals = self.open().filter(|r| number(&r["needs"][item]) > 0);
+        let steps = goals.map(|goal| {
+            let (each, time) = (number(&goal["needs"][item]), part(&goal["minutes"]) + GAP);
+            let others = || needs(&goal["needs"]).filter(move |(other, _)| *other != item);
+            let left = self.price(text(&goal["id"])) - others().map(|(other, n)| n as f64 * self.price(other)).sum::<f64>();
+            Step {
+                goal,
+                rate: (left - each as f64 * gold) / (time + each as f64 * minutes),
+                last: (left - each as f64 * self.price(item)) / time,
+                count: others().map(|(other, n)| spare(other) / n.max(1)).min().unwrap_or(0) * each,
+            }
+        });
+        steps.filter(|step| step.count > 0).collect()
     }
 
     /// What an animal's product is worth: in the shop, or as a part of something better. The machine's time then costs as
@@ -413,13 +480,55 @@ mod tests {
         let recipe = |id: &str| catalog["recipes"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
         close(worth.machine, 5.0 / 20.75); // Animals give little for cake, carrots cost more to grow than they bring, and jam comes later
         assert_eq!(worth.made.unwrap()["id"], "bread");
-        assert!(worth.recipe(recipe("ketchup")) > worth.machine, "it only looks better while there are carrots");
+        let mut stocked = me.clone();
+        stocked["barn"] = json!({"carrot": 5});
+        close(Worth::new(&stocked, &catalog, &on).recipe(recipe("ketchup")), 3.0 / 10.75); // More than bread, but only while there are carrots
+        close(worth.recipe(recipe("ketchup")), (8.0 - 5.0 * worth.grown(crop(&catalog, "carrot"))) / 10.75);
         close(worth.recipe(recipe("cake")), 85.0 / 10.75);
         close(worth.grown(crop(&catalog, "carrot")), (1.0 + (24.0 * 0.8395 + 0.75) * 0.26852) / (4.0 * 1.3658));
         assert_eq!([worth.price("bread"), worth.price("soil"), worth.price("nothing")], [11.0, 15.0, 0.0]);
         let mut cheap = catalog.clone();
         cheap["items"][3]["today"] = json!(8);
         assert_eq!(Worth::new(&me, &cheap, &on).price("bread"), 10.0, "the app waits for a better day");
+    }
+
+    /// Bars melted from ore become rings, which need a ruby each.
+    fn jeweller() -> Value {
+        let mut catalog = catalog();
+        let item = |id: &str, kind: &str, price: i64| json!({"id": id, "kind": kind, "base": price, "today": price});
+        let items = [item("ore", "ore", 20), item("ruby", "ore", 100), item("bar", "goods", 200), item("ring", "goods", 540)];
+        catalog["items"].as_array_mut().unwrap().extend(items);
+        let recipes = [json!({"id": "bar", "minutes": 240, "level": 5, "needs": {"ore": 5}}), json!({"id": "ring", "minutes": 300, "level": 10, "needs": {"bar": 1, "ruby": 1}})];
+        catalog["recipes"].as_array_mut().unwrap().extend(recipes);
+        catalog
+    }
+
+    #[test]
+    fn a_part_that_is_missing_counts_with_the_time_to_make_it() {
+        let (catalog, mut me, on) = (jeweller(), me(), config(|c| c.mine = true));
+        let mut ring = |barn: Value| {
+            me["barn"] = barn;
+            Worth::new(&me, &catalog, &on).recipe(catalog["recipes"].as_array().unwrap().last().unwrap())
+        };
+        close(ring(json!({"bar": 1, "ruby": 1})), (540.0 - 200.0 - 100.0) / 300.75); // The bar could be sold instead
+        close(ring(json!({"ruby": 1})), (540.0 - 5.0 * 20.0 - 100.0) / (300.75 + 240.75));
+        me["mine"] = json!({"next_pick": {"needs": {"bar": 5}}});
+        me["barn"] = json!({"bar": 5, "ruby": 1});
+        let worth = Worth::new(&me, &catalog, &on);
+        close(worth.recipe(&catalog["recipes"][5]), 340.0 / 541.5); // These bars are for the next pick
+    }
+
+    #[test]
+    fn a_machine_earns_what_the_finds_become_in_it() {
+        let (catalog, mut me, on) = (jeweller(), me(), config(|_| ()));
+        let mut best = |barn: Value| {
+            me["barn"] = barn;
+            let worth = Worth::new(&me, &catalog, &on);
+            (text(&worth.made.unwrap()["id"]).to_owned(), (worth.machine * 10_000.0).round())
+        };
+        assert_eq!(best(json!({"soil": 9, "ruby": 9, "ore": 4})), ("bread".to_owned(), 2410.0), "too little ore for a bar");
+        assert_eq!(best(json!({"ore": 5})), ("bar".to_owned(), 4154.0));
+        assert_eq!(best(json!({"ore": 5, "ruby": 1})), ("ring".to_owned(), 6279.0), "with the time for its bar");
     }
 
     #[test]

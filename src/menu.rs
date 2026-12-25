@@ -10,7 +10,7 @@ use crate::friends;
 use crate::market;
 use crate::plan::{outlook, pairs, SAME_KIND};
 use crate::thefts;
-use crate::worth::{Worth, DAY, GAP};
+use crate::worth::{Step, Worth, DAY, GAP};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -788,9 +788,16 @@ impl Lister<'_> {
     fn recipes(&self) -> Vec<Row> {
         let free = list(&self.me["workshop"]["slots"]).any(Value::is_null);
         let known = list(&self.catalog["recipes"]).filter(|r| self.me["workshop"].is_object() && number(&r["level"]) <= self.level);
-        let mut known: Vec<(&Value, f64)> = known.map(|r| (r, self.worth.recipe(r))).collect();
-        known.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let to_row = |(recipe, rate): (&Value, f64)| {
+        // A part of something better is worth as much as both together.
+        let with_step = |recipe| {
+            let (rate, steps) = (self.worth.recipe(recipe), self.worth.steps(text(&recipe["id"]), |item| self.worth.there(item)));
+            let best = steps.into_iter().max_by(|a, b| a.rate.total_cmp(&b.rate)).filter(|step| step.rate > rate);
+            (recipe, rate, best)
+        };
+        let mut known: Vec<(&Value, f64, Option<Step>)> = known.map(with_step).collect();
+        let best = |(_, rate, step): &(&Value, f64, Option<Step>)| step.as_ref().map_or(*rate, |step| step.rate);
+        known.sort_by(|a, b| best(b).total_cmp(&best(a)).then(b.1.total_cmp(&a.1)));
+        let to_row = |(recipe, rate, step): (&Value, f64, Option<Step>)| {
             let make = act("加工", json!({"action": "craft", "recipe": recipe["id"]}));
             // Waiting for a machine does not help while something is missing.
             let choice = match (self.enough(&recipe["needs"]), free) {
@@ -799,8 +806,17 @@ impl Lister<'_> {
                 (true, true) => option("做一份", make),
             };
             let minutes = wait_text(recipe["minutes"].as_f64().unwrap_or(0.0) * 60.0);
-            let profit = if rate > 0.0 { format!("每分钟 {rate:.2} 金币") } else { "还不如直接卖原料".to_owned() };
-            let detail = format!("{}，{minutes}，卖 {}，{profit}", self.needs_text(&recipe["needs"]), gold(number(&recipe["price"])));
+            let price = self.worth.price(text(&recipe["id"]));
+            let parts: f64 = needs(&recipe["needs"]).map(|(item, count)| count as f64 * self.worth.price(item)).sum();
+            let mut profit = match rate {
+                rate if rate > 0.0 => format!("每分钟 {rate:.2} 金币"),
+                _ if price > parts => "为它现种不划算".to_owned(),
+                _ => "还不如直接卖原料".to_owned(),
+            };
+            if let Some(step) = step {
+                profit += &format!("，做成{}合起来有 {:.2}", self.name(text(&step.goal["id"])), step.rate);
+            }
+            let detail = format!("{}，{minutes}，卖 {}，{profit}", self.needs_text(&recipe["needs"]), gold(price.round() as i64));
             offer(text(&recipe["name"]), detail, vec![choice])
         };
         known.into_iter().map(to_row).collect()
@@ -1482,6 +1498,46 @@ mod tests {
         assert_eq!(listed(&catalog), [crop("wheat", 1, 11.0), crop("carrot", 1, 4.0), crop("rose", 9, 0.0)]);
         catalog["crops"][0]["yield"] = json!(5);
         assert_eq!(listed(&catalog), [crop("wheat", 1, 11.0), crop("carrot", 1, 12.0), crop("rose", 9, 0.0)], "the one that the app plants comes first");
+    }
+
+    #[test]
+    fn counts_the_cost_and_the_time_of_what_is_missing() {
+        let config = Config { crop: "wheat".into(), make_goods: true, ..Default::default() };
+        let farm = |barn: Value| {
+            let (mut game, mut catalog) = earning_farm(|_| ());
+            game["me"]["barn"] = barn;
+            let item = |id: &str, name: &str, kind: &str, today: i64| json!({"id": id, "name": name, "kind": kind, "today": today});
+            let items = [item("ore", "金矿", "ore", 20), item("ruby", "红宝石", "ore", 100), item("bar", "金锭", "goods", 200), item("ring", "戒指", "goods", 540), item("juice", "胡萝卜汁", "goods", 12)];
+            catalog["items"].as_array_mut().unwrap().extend(items);
+            let recipe = |id: &str, name: &str, minutes: i64, price: i64, needs: Value| json!({"id": id, "name": name, "level": 3, "minutes": minutes, "price": price, "needs": needs});
+            catalog["recipes"] = json!([recipe("juice", "胡萝卜汁", 20, 12, json!({"carrot": 9})), recipe("bar", "金锭", 240, 200, json!({"ore": 5})), recipe("ring", "戒指", 300, 540, json!({"bar": 1, "ruby": 1}))]);
+            (game, catalog)
+        };
+        let told = |barn: Value| {
+            let (game, catalog) = farm(barn);
+            rows_of(&sections(&game, &catalog, &config), "配方").into_iter().map(|(name, detail)| (name, detail.split_once("卖 ").unwrap().1.to_owned())).collect::<Vec<_>>()
+        };
+        let pair = |name: &str, detail: &str| (name.to_owned(), detail.to_owned());
+        assert_eq!(told(json!({"ore": 5, "carrot": 9})), [pair("戒指", "540 金币，每分钟 0.63 金币"), pair("金锭", "200 金币，每分钟 0.42 金币"), pair("胡萝卜汁", "12 金币，每分钟 0.14 金币")]);
+        assert_eq!(told(json!({"ore": 5, "ruby": 1})), [pair("戒指", "540 金币，每分钟 0.63 金币"), pair("金锭", "200 金币，每分钟 0.42 金币，做成戒指合起来有 0.63"), pair("胡萝卜汁", "12 金币，为它现种不划算")]);
+        assert_eq!(told(json!({"bar": 1, "ruby": 1}))[0], pair("戒指", "540 金币，每分钟 0.80 金币"), "the bar is there already");
+        let (game, catalog) = farm(json!({"ore": 5, "ruby": 1}));
+        assert_eq!(usual_income(&game, &catalog, &config), "每块地 0.11 金币（小麦），每台机器 0.63（戒指），每个栏位 0.09");
+    }
+
+    #[test]
+    fn shows_the_price_that_the_gold_per_minute_is_counted_with() {
+        let config = Config { crop: "wheat".into(), make_goods: true, ..Default::default() };
+        let told = |today: i64| {
+            let (mut game, mut catalog) = earning_farm(|_| ());
+            game["me"]["barn"] = json!({"ore": 5});
+            let items = [json!({"id": "ore", "name": "金矿", "kind": "ore", "today": 20}), json!({"id": "bar", "name": "金锭", "kind": "goods", "base": 200, "today": today})];
+            catalog["items"].as_array_mut().unwrap().extend(items);
+            catalog["recipes"] = json!([{"id": "bar", "name": "金锭", "level": 3, "minutes": 240, "price": 200, "needs": {"ore": 5}}]);
+            rows_of(&sections(&game, &catalog, &config), "配方").remove(0).1
+        };
+        assert_eq!(told(260), "金矿 5/5，4 小时，卖 260 金币，每分钟 0.66 金币");
+        assert_eq!(told(140), "金矿 5/5，4 小时，卖 200 金币，每分钟 0.42 金币", "it waits for a better day");
     }
 
     #[test]

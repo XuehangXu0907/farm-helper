@@ -702,7 +702,7 @@ fn explains_the_gold_per_minute_where_it_is_shown() {
     let state = farm.0.clone();
     let mut window = Window::new(vec![farm], 1060.0);
     let explained = |window: &mut Window, start: &str| window.texts().iter().any(|(t, _)| t.starts_with(start));
-    for (page, start) in [("菜地", "算上季节"), ("牧场", "每分钟的金币按季节"), ("加工坊", "成品的价减去原料的价")] {
+    for (page, start) in [("菜地", "算上季节"), ("牧场", "每分钟的金币按季节"), ("加工坊", "成品的价减去原料的成本")] {
         window.click(page);
         assert!(explained(&mut window, start), "{page}");
     }

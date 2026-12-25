@@ -329,7 +329,9 @@
 差不到一成时，自动会种快的那种：地空得快，好接订单 | when two are within 10%, automatic takes the faster one, so that plots are free for orders sooner | 차이가 10%가 안 되면 자동은 빨리 자라는 쪽을 심습니다. 밭이 빨리 비어 주문을 받기 좋습니다
 每分钟的金币按季节、性格和好感算，扣掉饲料 | the gold per minute includes season, nature and affection, less the feed | 분당 골드는 계절, 성격, 호감도를 넣고 사료값을 뺀 값입니다
 买来的按四季平均，再扣掉买价 | for animals to buy it is the average of all seasons, less their price | 새로 살 동물은 사계절 평균에서 구매가를 뺀 값입니다
-成品的价减去原料的价，再除以要的分钟数 | the price of the goods less that of the materials, divided by the minutes it takes | 완성품 값에서 재료값을 빼고 걸리는 분으로 나눈 값입니다
+成品的价减去原料的成本，再除以要的分钟数 | the price of the goods less the cost of the materials, divided by the minutes it takes | 완성품 값에서 재료비를 빼고 걸리는 분으로 나눈 값입니다
+仓库里有的原料按能卖的价算 | materials in the barn count at what they would sell for | 창고에 있는 재료는 팔 수 있는 값으로 셉니다
+缺的要先种、先做，成本和时间也算进去 | the cost and the time to grow or make missing ones first are included | 없는 재료는 먼저 기르거나 만드는 비용과 시간도 넣습니다
 价低的日子不卖，所以至少按平时的价算 | nothing is sold on days with a low price, so it is never less than the usual price | 값이 낮은 날에는 팔지 않으므로 적어도 평소 가격으로 셉니다
 
 # The ship and the guild
@@ -439,6 +441,8 @@
 没有空机器 | no free machine | 빈 기계 없음
 做一份 | make one | 하나 만들기
 还不如直接卖原料 | selling the materials pays more | 재료를 그냥 파는 편이 나음
+为它现种不划算 | not worth growing the materials for it | 재료를 새로 기르면 손해
+做成{}合起来有 {#} | {2} as a part of {1} | {1}까지 만들면 {2}
 卖 {#} 金币 | sells for {} gold | 판매가 {}골드
 
 # Gathering, the mine and diving
