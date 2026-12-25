@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 env:
-  # The GNU toolchain brings its own linker, and `build.rs` adds the icon for it.
-  TOOLCHAIN: 1.88.0-x86_64-pc-windows-gnu
+  # Virus scanners take programs of the GNU toolchain for malware more easily, even when the source is the same.
+  TOOLCHAIN: 1.88.0-x86_64-pc-windows-msvc
 
 defaults:
   run:

@@ -15,7 +15,7 @@ The farms and numbers in the picture are made up.
 You need 64-bit Windows 10 or 11.
 
 1. Download `FarmHelper.exe`. Any folder will do, and it can also stay in Downloads.
-2. Double-click it. It has no paid signing certificate, so Windows may stop it: click **More info**, then **Run anyway**. If Smart App Control is on, there is no **Run anyway**, and you cannot use this app.
+2. Double-click it. It has no paid signing certificate, so Windows may stop it: click **More info**, then **Run anyway**. If Smart App Control is on, there is no **Run anyway**, and you cannot use this app. A virus scanner may also take it for a trojan by mistake: it is not signed, and every new version is a file that nobody has seen before. All of its code is here, and GitHub builds the program straight from it. If you still have doubts, don't allow it.
 3. Open your farm in a browser, copy the link from the address bar, paste it into the app and click **Save link**.
 
 > **The farm link is the key to your farm.** Anyone who has it can play on your farm. Don't give it to others, and leave it out of problem reports.
@@ -97,6 +97,8 @@ rustup toolchain install 1.88.0-x86_64-pc-windows-gnu
 cargo +1.88.0-x86_64-pc-windows-gnu test --release
 cargo +1.88.0-x86_64-pc-windows-gnu build --release
 ```
+
+The published program is built by GitHub with the toolchain of Microsoft (`-msvc`, which needs the build tools of Visual Studio), because it causes fewer false alarms. With the GNU toolchain, the program file only gets its name and version if `windres` is installed.
 
 All texts are written in Chinese in the code and translated when they are shown. The translations are in [`src/lang`](src/lang), one line for each text: Chinese, English, Korean. If one of them is wrong, that line is all you have to change.
 
