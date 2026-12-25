@@ -747,7 +747,7 @@ Windows 不让它运行 | Windows does not let it run | Windows가 실행을 막
 {#} 在这台电脑上没能用 | {} did not work on this computer | {}은/는 이 컴퓨터에서 쓸 수 없었음
 先不自动下载了 | it is not downloaded by itself for now | 당분간 자동으로 내려받지 않음
 想再试 | to try it again | 다시 해 보려면
-就点「检查更新」 | click “Check for updates” | 「업데이트 확인」을 누르세요
+就点「检查更新」 | click "Check for updates" | 「업데이트 확인」을 누르세요
 它没有反应 | it does not respond | 응답이 없음
 它没能启动 | it did not start | 시작하지 못함
 里面是 {=} | it contains {} | 안에 든 것은 {}
