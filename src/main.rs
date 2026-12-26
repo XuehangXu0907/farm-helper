@@ -18,6 +18,7 @@ mod market;
 mod menu;
 mod mine;
 mod plan;
+mod sail;
 mod start;
 mod thefts;
 mod theme;

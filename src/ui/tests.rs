@@ -23,14 +23,15 @@ const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
 const EVERY_PAGE: [&str; 13] =
     ["总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "邻居", "奖励和升级", "收支", "设置"];
 /// Each switch with the setting that it must change.
-const SWITCHES: [(&str, &str); 41] = [
+const SWITCHES: [(&str, &str); 42] = [
     ("收获", "harvest"), ("播种", "plant"), ("浇水", "water"), ("施肥", "fertilize"), ("买肥料", "buy_fertilizer"),
     ("先种订单缺的菜", "plant_for_orders"), ("开新地", "buy_plots"), ("采集和打扫", "gather"), ("抓虫", "bugs"),
     ("照看动物", "tend_animals"), ("喂零食", "treats"), ("买动物、扩栏位", "buy_animals"), ("换更好的动物", "swap_animals"),
     ("配种", "breed"), ("换宠物和训练", "pets"), ("机器空着就做", "make_goods"), ("做好了就收", "collect_crafts"),
     ("交订单、装货船", "deliver_orders"), ("换掉差的订单", "skip_orders"), ("买订单缺的货", "market"), ("摆摊", "stall"),
     ("卖给求购的人", "sell_wanted"), ("交公会订单", "club"),
-    ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("挖矿", "mine"),
+    ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("海钓大赛", "sea_contest"),
+    ("挖矿", "mine"),
     ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"),
     ("偷菜", "steal"), ("帮邻居浇水", "help"), ("自动加好友", "friends"), ("给好友拉屎", "poop"),
     ("领奖励", "claim_rewards"), ("凑每日任务的货", "tasks"), ("捐给博物馆", "donate"), ("买升级", "upgrade"),
@@ -944,7 +945,7 @@ fn adds_up_what_came_in_and_was_spent_by_kind() {
             ("应用没记到的", None, "2,991"), ("游戏统计的总收入", None, "5,000"),
             ("一次性升级", Some("1,335"), "13,695"), ("农场天赋", Some("0"), "12,360"), ("开地、栏位", Some("1,335"), "1,335"),
             ("日常开销", Some("127"), "127"), ("种子、肥料", Some("15"), "15"), ("买别人的货", Some("112"), "112"), ("求购押金", Some("52"), "52"),
-            ("不是应用花的", None, "6,126"), ("游戏统计的总花费", None, "20,000"),
+            ("应用没记到的花费", None, "6,126"), ("游戏统计的总花费", None, "20,000"),
         ] {
             assert_eq!((amount(name, "今天"), amount(name, "一共")), (day, Some(all)), "{name} at width {width}");
         }

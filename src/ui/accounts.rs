@@ -49,7 +49,7 @@ pub fn earnings(ui: &mut Ui, shared: &Shared) {
     }
     table(ui, &earned);
     if has(&earned, "应用没记到的") {
-        note(ui, "应用没记到的：你在网页上自己赚的，装应用以前赚的，还有旧版没写进日志的悬赏、升级奖励和海底宝箱。");
+        note(ui, "应用没记到的：你在网页上自己赚的，装应用以前赚的，还有旧版没写进日志的悬赏、升级奖励和潜水任务。");
     }
 }
 
@@ -61,8 +61,8 @@ pub fn spending(ui: &mut Ui, shared: &Shared) {
         return;
     }
     table(ui, &spent);
-    if has(&spent, "不是应用花的") {
-        note(ui, "不是应用花的：总花费减去应用花的，比如你在网页上买的，还有装应用以前花的。");
+    if has(&spent, "应用没记到的花费") {
+        note(ui, "应用没记到的花费：总花费减去应用记到的，比如你在网页上买的，装应用以前花的，还有旧版没写进日志的鱼饵钱。");
     }
     if has(&spent, "求购押金") {
         note(ui, "求购押金：挂求购时先押下、还没换成货的钱，撤掉就退回来，所以总账里不算。换到货的部分算在“买别人的货”里。");

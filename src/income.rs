@@ -71,11 +71,12 @@ fn group(action: &str) -> Option<&'static str> {
     GOODS.iter().chain(&EXTRAS).find(|(_, actions)| actions.iter().any(|name| is(name))).map(|(name, _)| *name)
 }
 
-/// The first amount of gold in a text, and where it starts. The page of the game writes 金 instead of 金币.
+/// The first gold in a text that was not paid, and where it starts. The page of the game writes 金 instead of 金币.
 fn amount(text: &str) -> Option<(usize, i64)> {
     text.match_indices(" 金").find_map(|(end, _)| {
         let start = text[..end].trim_end_matches(|c: char| c.is_ascii_digit() || c == ',').len();
-        Some((start, text[start..end].replace(',', "").parse().ok()?))
+        let gold = text[start..end].replace(',', "").parse().ok()?;
+        (!text[..start].ends_with("花了 ")).then_some((start, gold))
     })
 }
 
@@ -101,7 +102,7 @@ pub fn add(incomes: &mut Vec<Income>, at: i64, text: &str) {
                 (format!("卖出{goods}"), true, count.unwrap_or(1))
             }
             "挖矿" => ("矿洞里的金币".to_owned(), false, 1),
-            "潜水" => ("海底宝箱".to_owned(), false, 1),
+            "潜水" => ("潜水任务".to_owned(), false, 1),
             _ if group == FISHING => match part.split_once(" 拉上来了") {
                 Some((king, _)) => (king.to_owned(), false, 1),
                 None => ("钓到的鱼".to_owned(), true, 1),
@@ -232,6 +233,7 @@ mod tests {
             ("领奖励（春天的虫）：春天的虫集齐了，博物馆送你 60 金币", "奖励", "春天的虫集齐了", 60, 1),
             ("领奖励（信箱）：领到了（得 120 金币）", "奖励", "信箱", 120, 1),
             ("钓鱼：钓到普通的鲫鱼（0.41 kg），卖了 3 金币", "钓鱼", "钓到的鱼", 3, 1),
+            ("钓鱼：钓到普通的鲫鱼（0.41 kg），卖了 5 金币（鱼饵花了 3 金币）", "钓鱼", "钓到的鱼", 5, 1),
             ("Fish: 钓到普通的草鱼（4.66 kg），卖了 6 金币", "钓鱼", "钓到的鱼", 6, 1),
             ("大鱼：少见 鲤鱼 2.33 kg · 卖了 4 金", "钓鱼", "钓到的鱼", 4, 1),
             ("大鱼：稀有 锦鲤 5.85 kg · 卖了 18 金破纪录+10 分", "钓鱼", "钓到的鱼", 18, 1),
@@ -239,7 +241,8 @@ mod tests {
             ("挖矿：吃了 4 个面包，从第 21 层挖到第 26 层，得 紫水晶 ×4、煤 ×1、211 金币、金矿 ×9", "挖矿、潜水", "矿洞里的金币", 211, 1),
             ("挖矿：从第 1 层挖到第 2 层，得 195 金币、铁矿 ×5", "挖矿、潜水", "矿洞里的金币", 195, 1),
             ("挖矿：吃了 7 个面包，挖了第 6、26、81 层，得 紫水晶 ×3、728 金币", "挖矿、潜水", "矿洞里的金币", 728, 1),
-            ("潜水：捞到 海马 ×1、古金币 ×2，宝箱里有 58 金币，今天还能下水 1 次", "挖矿、潜水", "海底宝箱", 58, 1),
+            ("潜水：捞到 海马 ×1、古金币 ×2，任务奖金 58 金币，今天还能下水 1 次", "挖矿、潜水", "潜水任务", 58, 1),
+            ("潜水：捞到 海马 ×1，宝箱里有 58 金币，今天还能下水 1 次", "挖矿、潜水", "潜水任务", 58, 1), // Versions before 1.11.0
         ] {
             let all = incomes(&[(NOW, text)]);
             let [income] = &all[..] else { panic!("{all:?} for {text}") };
@@ -272,6 +275,8 @@ mod tests {
             "摆摊（紫水晶 ×6，每个 45 金币）：摆出去 6 个紫水晶，一个 45 金币",
             "换掉亏本的订单（少赚约 60 金币）：这单不做了，下一单 30 分钟后来",
             "领奖励（宠物礼物）：柯基叼回来 金鱼饵 ×2",
+            "钓鱼：钓到普通的鲫鱼（0.41 kg），放进仓库了（鱼饵花了 3 金币）",
+            "钓鱼：大鱼上钩了（鱼饵花了 23 金币）",
             "领奖励（信箱）：领到了",
             "大鱼：少见 桃花鱼 0.32 kg · 只记分破纪录",
             "大鱼：稀有 大青鱼 17.63 kg · 放进仓库了图鉴新收录",

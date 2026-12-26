@@ -69,7 +69,8 @@ switches! {
     Sell sell_spare "卖掉多余的" "贵的加工品留够两单，其余留够一单；亏本不卖，种不了的菜全卖";
     Fish fish "自动钓鱼" "先去有悬赏的钓点，平时带上金鱼饵";
     LandBigFish land_big_fish "溜大鱼" "在后台打开网页真的去溜";
-    Contest contest "钓鱼大赛" "只钓能卖钱的前 30 竿，期间不收菜不偷菜";
+    Contest contest "钓鱼大赛" "湖边的那种，在岸边每竿付 3 金币饵钱。只钓能卖钱的前 30 竿，期间不收菜不偷菜";
+    SeaContest sea_contest "海钓大赛" "坐船出海的那种，每竿付 23 金币饵钱。只钓能卖钱的前 30 竿，期间不收菜不偷菜";
     Mine mine "挖矿" "体力够 30 点就去。先看遍电梯能到的每一层，哪里每点体力最赚就挖哪里，不是越深越好。也炼锭、升级镐子";
     MineFood mine_food "下矿前吃面包" "吃多出来的，吃到当天的上限";
     Dive dive "自动潜水" "在后台打开网页真的去潜";
@@ -93,7 +94,7 @@ impl Auto {
             Auto::BuyFertilizer => &[Auto::Fertilize],
             Auto::PlantForOrders => &[Auto::Plant],
             Auto::MineFood => &[Auto::Mine],
-            Auto::LandBigFish => &[Auto::Fish, Auto::Contest],
+            Auto::LandBigFish => &[Auto::Fish, Auto::Contest, Auto::SeaContest],
             _ => &[],
         }
     }

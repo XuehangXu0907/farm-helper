@@ -3,7 +3,7 @@
 use crate::bugs;
 use crate::costs::{self, Cost};
 use crate::income::{self, Count, Income};
-use crate::dive::{self, Find, Finds};
+use crate::dive::{self, Prices};
 use crate::eta;
 use crate::friends;
 use crate::home;
@@ -11,6 +11,7 @@ use crate::land;
 use crate::menu::{self, Place, Request, Section};
 use crate::mine;
 use crate::plan;
+use crate::sail::{self, Move};
 use crate::thefts::Theft;
 use crate::treasure::{prize, Hunt, Step};
 use serde::{Deserialize, Serialize};
@@ -53,8 +54,11 @@ const MAX_FERTILIZER_PRICE: i64 = 10; // Stop buying if a bag costs more than th
 const CONTEST_MARGIN: f64 = 180.0; // Stop fishing this many seconds before a contest
 const CONTEST_ROUND: Duration = Duration::from_secs(90); // Contest fishing between two looks at the farm
 const LAST_CAST: f64 = 8.0; // No contest cast starts this many seconds before the end
-const ARENA_SHORE: (i64, i64) = (345, 430); // Where the player stands in the contest arena
-const ARENA_POND: (i64, i64) = (350, 385); // Water in front of it that counts as the pond. The lake further out charges for bait.
+const BOAT_PATIENCE: Duration = Duration::from_secs(60); // The farm waits no longer than this for a boat to come to rest,
+const BOAT_REST: f64 = 120.0; // and then works for this many seconds before the app looks for the boat again
+const BOAT_REFUSALS: u32 = 5; // In a row, because a boat may set off between a look and a cast
+const ARENA_SHORE: (f64, f64) = (400.0, 440.0); // Where the player stands in the contest arena, at the end of the path from the gate
+const ARENA_POND: (i64, i64) = (400, 396); // Water in front of it that counts as the pond
 const AHEAD: f64 = 30.0; // Everything else ends this many seconds before a treasure contest, so the first dig is in time
 const NO_CHANGE: f64 = 120.0; // No new version takes over this many seconds before it
 const FISHING_TIME: f64 = 100.0; // One cast can take this long, because a big fish has to be landed
@@ -96,6 +100,8 @@ pub struct Config {
     pub fish: bool,
     pub land_big_fish: bool,
     pub contest: bool,
+    /// Every cast costs bait there.
+    pub sea_contest: bool,
     /// The daily contest on the island. The app only wants the prize that everybody gets for taking part.
     pub treasure: bool,
     pub upgrade: bool,
@@ -174,6 +180,7 @@ impl Default for Config {
             fish: false,
             land_big_fish: false,
             contest: false,
+            sea_contest: false,
             treasure: false,
             upgrade: false,
             buy_plots: false,
@@ -481,7 +488,17 @@ fn thirsty_plots(farm: &Value, outdoors: usize) -> Vec<usize> {
     menu::list(&farm["plots"]).take(outdoors).enumerate().filter(|(_, p)| thirsty(p)).map(|(i, _)| i).collect()
 }
 
-/// How many contest casts are left that cost nothing and whose fish can be sold. Later ones only score.
+/// Whether the app takes part in this fishing contest. Every cast at sea costs bait, so that has a switch of its own, and
+/// small farms cannot even sell what they catch there.
+fn joins(contest: &Value, me: &Value, catalog: &Value, config: &Config) -> bool {
+    if contest["kind"] != "sea" {
+        return config.contest;
+    }
+    let sea = menu::list(&catalog["spots"]).find(|spot| spot["id"] == "sea");
+    config.sea_contest && sea.is_none_or(|sea| menu::number(&me["level"]) >= menu::number(&sea["level"]))
+}
+
+/// How many contest casts are left whose fish can be sold. Later ones only score.
 fn contest_casts(contest: &Value) -> i64 {
     let free = contest["free_left"].as_i64().unwrap_or(0);
     free.min(contest["sell_left"].as_i64().unwrap_or(free))
@@ -592,7 +609,12 @@ pub struct Bot {
     dug: Option<(Value, Instant)>,
     /// The floors of the mine that were seen on this day of the game.
     floors: mine::Floors,
+    /// When the fishing contest begins, if the app takes part in it.
     contest_start: Option<f64>,
+    /// The farm takes no part in a fishing contest before this, in the game's time.
+    contest_from: f64,
+    /// What the game took for the bait of the last cast.
+    bait: i64,
     /// When the treasure contest begins and ends.
     treasure: Option<(f64, f64)>,
     /// The contest that is finished for this farm, by its start, and the one whose winners are not known yet.
@@ -617,7 +639,7 @@ impl Bot {
         let agent = ureq::AgentBuilder::new()
             .tls_connector(Arc::new(tls))
             .build();
-        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, in_contest: false, dug: None, floors: Default::default(), contest_start: None, treasure: None, hunted: None, result_due: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now(), pooped: Default::default(), next_poop: Instant::now() })
+        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, in_contest: false, dug: None, floors: Default::default(), contest_start: None, contest_from: 0.0, bait: 0, treasure: None, hunted: None, result_due: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now(), pooped: Default::default(), next_poop: Instant::now() })
     }
 
     /// `hello` is the first entry in the log.
@@ -760,9 +782,9 @@ impl Bot {
     fn log_trip(&self, before: Count, text: String, end: &str) {
         let now = lock(&self.state).count;
         let (found, more) = income::untold(before, now, income::told(&text));
-        // Only the chests in the sea hold gold that is not among the finds.
-        let chest = if found > 0 && text.starts_with("潜水") { format!("，宝箱里有 {} 金币", menu::grouped(found)) } else { String::new() };
-        self.log(&format!("{text}{chest}{end}{more}"));
+        // Each dive has a small task, which the game pays at the end.
+        let task = if found > 0 && text.starts_with("潜水") { format!("，任务奖金 {} 金币", menu::grouped(found)) } else { String::new() };
+        self.log(&format!("{text}{task}{end}{more}"));
     }
 
     /// The private part of the farm link.
@@ -910,7 +932,9 @@ impl Bot {
             } else {
                 let count = |value: &Value| value.as_f64().unwrap_or(0.0) as i64;
                 let free = count(&contest["free_left"]);
-                if mine.is_object() {
+                if contest["kind"] == "sea" && !joins(contest, &game["me"], &shared.catalog, &shared.config) {
+                    "大赛在海上，这一场不去".into()
+                } else if mine.is_object() {
                     format!("大赛 {} 分，第 {} 名，还剩 {free} 竿", count(&mine["score"]), count(&mine["rank"]))
                 } else {
                     format!("大赛进行中，还剩 {free} 竿")
@@ -969,19 +993,20 @@ impl Bot {
         let until_contest = contest["start"].as_f64().unwrap_or(0.0) - game["now"].as_f64().unwrap_or_else(now);
         let contest_near = is_true(&contest["on"]) || (0.0..CONTEST_MARGIN).contains(&until_contest);
         self.check_again = false;
-        self.contest_start = contest["start"].as_f64();
+        self.contest_start = contest["start"].as_f64().filter(|_| joins(contest, &game["me"], &game["catalog"], &self.config()));
         let me = game["me"].clone();
         // A big fish that waits for the player blocks every cast, so the farm gets its turn meanwhile.
         let pending = &me["pending_cast"]["id"];
         let blocked = self.fight_cast.as_ref() == Some(pending)
             && (self.left_to_player == self.fight_cast || !self.config().land_big_fish);
-        self.in_contest = self.config().contest
+        self.in_contest = self.contest_start.is_some()
             && is_true(&contest["on"])
+            && self.game_time() >= self.contest_from
             && contest_casts(contest) > 0
             && self.game_time() < contest["end"].as_f64().unwrap_or(0.0) - LAST_CAST
             && !blocked;
         if self.in_contest {
-            return self.fish_contest(&me, contest);
+            return self.fish_contest(&me, contest, BOAT_PATIENCE);
         }
         let contest_on = is_true(&contest["on"]);
         let seen = self.actions;
@@ -1015,7 +1040,7 @@ impl Bot {
             trips_done = trips_done.and(result);
         }
         // The daily casts are kept while a contest runs.
-        let fish = if contest_on && self.config().contest || self.called_within(FISHING_TIME) {
+        let fish = if contest_on && self.contest_start.is_some() || self.called_within(FISHING_TIME) {
             Ok(())
         } else {
             self.fish(&me, spot, contest_near)
@@ -1204,7 +1229,7 @@ impl Bot {
             return Ok(());
         }
         // With contest fishing on, a waiting fish must not block the contest.
-        let stay_out = contest_near && !self.config().contest;
+        let stay_out = contest_near && self.contest_start.is_none();
         if self.finish_open_cast(me, stay_out)? {
             return Ok(());
         }
@@ -1218,9 +1243,7 @@ impl Bot {
         let (spot, bounty) = spot.ok_or("还没有能钓鱼的地方")?;
         // Rarer fish do not help a bounty, which mostly asks for common ones.
         let bait = if !bounty && menu::number(&me["items"][GOLD_BAIT]) > 0 { GOLD_BAIT } else { "" };
-        self.bring_pet("cast")?;
-        let reply = self.api("/act", Some(json!({"action": "cast", "spot": spot, "bait": bait})))?;
-        self.apply(&reply["state"]);
+        let reply = self.cast(json!({"action": "cast", "spot": spot, "bait": bait}))?;
         let cast = &reply["cast"];
         if !is_true(&reply["ok"]) || cast["id"].is_null() {
             return Err(format!("钓鱼：{}", message(&reply)));
@@ -1233,9 +1256,8 @@ impl Bot {
     /// When the farm has to be ready for the next contest that the app takes part in.
     fn next_contest(&self) -> Option<f64> {
         let config = self.config();
-        let fishing = self.contest_start.filter(|_| config.contest);
         let treasure = self.treasure.filter(|_| config.treasure).map(|(start, _)| start - AHEAD);
-        [fishing, treasure].into_iter().flatten().filter(|start| *start > self.game_time()).min_by(f64::total_cmp)
+        [self.contest_start, treasure].into_iter().flatten().filter(|start| *start > self.game_time()).min_by(f64::total_cmp)
     }
 
     /// Whether no theft and no contest starts within this many seconds.
@@ -1297,15 +1319,10 @@ impl Bot {
         if !self.config().bugs || bugs.is_empty() || !self.quiet_for(BUGS_TIME) {
             return Ok(());
         }
+        let farm = self.look()?;
         let before = lock(&self.state).count;
         let Some((results, game)) = self.on_the_page("抓虫", bugs::play)? else { return Ok(()) };
-        // What is in the barn now is what really was caught.
-        let more = |id: &&str| menu::number(&game["me"]["barn"][*id]) - menu::number(&me["barn"][*id]);
-        let caught: Vec<String> = bugs
-            .iter()
-            .filter(|id| more(id) > 0)
-            .map(|id| format!("{} ×{}", self.item_name(id), more(id)))
-            .collect();
+        let caught = self.brought(bugs, &farm["me"]["barn"], &game["me"]["barn"]);
         let missed = results.iter().filter(|caught| !**caught).count();
         let mut parts = Vec::new();
         if !caught.is_empty() {
@@ -1335,19 +1352,30 @@ impl Bot {
         if menu::number(&dive["left"]) < 1 || !self.quiet_for(DIVE_TIME) {
             return Ok(());
         }
+        let farm = self.look()?;
         let sea = lock(&self.state).catalog["sea"].clone();
-        let finds: Finds = menu::list(&sea)
-            .map(|find| {
-                let id = menu::text(&find["id"]).to_owned();
-                (id, Find { name: menu::text(&find["name"]).into(), price: find["price"].as_f64().unwrap_or(0.0) })
-            })
-            .collect();
+        let prices: Prices = menu::list(&sea).map(|find| (menu::text(&find["id"]).to_owned(), find["price"].as_f64().unwrap_or(0.0))).collect();
         let before = lock(&self.state).count;
-        if let Some((found, game)) = self.on_the_page("潜水", |url, profile| dive::play(url, profile, &finds))? {
+        if let Some((late, game)) = self.on_the_page("潜水", |url, profile| dive::play(url, profile, &prices))? {
+            let finds = menu::list(&sea).map(|find| menu::text(&find["id"]));
+            let brought = self.brought(finds, &farm["me"]["barn"], &game["me"]["barn"]);
             let left = menu::number(&game["me"]["dive"]["left"]);
-            self.log_trip(before, format!("潜水：{found}"), &format!("，今天还能下水 {left} 次"));
+            self.log_trip(before, format!("潜水：{}", dive::outcome(&brought, late)), &format!("，今天还能下水 {left} 次"));
         }
         Ok(())
+    }
+
+    /// Looks at the farm once more, because this check may have changed a lot since it began.
+    fn look(&mut self) -> Result<Value, String> {
+        let game = self.api("", None)?;
+        self.apply(&game);
+        Ok(game)
+    }
+
+    /// What there is more of in the barn after a trip. The page itself does not always tell what was really brought.
+    fn brought<'a>(&self, items: impl IntoIterator<Item = &'a str>, before: &Value, after: &Value) -> Vec<String> {
+        let more = |id: &str| menu::number(&after[id]) - menu::number(&before[id]);
+        items.into_iter().filter(|id| more(id) > 0).map(|id| format!("{} ×{}", self.item_name(id), more(id))).collect()
     }
 
     /// Uses the energy in the mine, wherever it brings most.
@@ -1489,38 +1517,72 @@ impl Bot {
         Ok(true)
     }
 
-    /// Fishes in the contest arena for a while, only with the free casts of the contest.
-    fn fish_contest(&mut self, me: &Value, contest: &Value) -> Result<(), String> {
+    /// Fishes in the contest arena for a while, as long as the fish can be sold.
+    fn fish_contest(&mut self, me: &Value, contest: &Value, patience: Duration) -> Result<(), String> {
         self.finish_open_cast(me, false)?;
         let end = contest["end"].as_f64().unwrap_or(0.0);
+        let at_sea = contest["kind"] == "sea";
+        let wanted = |config: Config| if at_sea { config.sea_contest } else { config.contest };
         let mut casts = contest_casts(contest);
         let (mut since, mut world) = (json!(0), json!(0));
-        let started = Instant::now();
-        while casts > 0 && self.config().contest && !self.paused() && self.game_time() < end - LAST_CAST {
+        let (mut stand, mut words, mut refusals) = (ARENA_SHORE, Value::Null, 0);
+        let face = if at_sea { "down" } else { "up" };
+        let (started, mut last_cast) = (Instant::now(), Instant::now());
+        while casts > 0 && wanted(self.config()) && !self.paused() && self.game_time() < end - LAST_CAST {
             // A big fish that could not be landed blocks every cast until the player lands it.
             if lock(&self.state).big_fish || started.elapsed() > CONTEST_ROUND {
                 self.check_again = true;
                 return Ok(());
             }
             self.run_requests();
-            // The free casts only count for players who are in the arena, and landing a fish leaves it.
-            let (x, y) = ARENA_SHORE;
-            let stand = json!({"at": "arena", "since": since, "world": world, "x": x, "y": y, "face": "up", "moving": false});
-            let reply = self.api("/presence", Some(stand))?;
+            // The casts of a contest are only for players who are in the arena, and landing a big fish leaves it.
+            let (x, y) = stand;
+            let mut here = json!({"at": "arena", "since": since, "world": world, "x": x, "y": y, "face": face, "moving": false});
+            if !words.is_null() {
+                here["sail"] = words.take();
+            }
+            let reply = self.api("/presence", Some(here))?;
             if !is_true(&reply["ok"]) {
-                return Err(format!("钓鱼大赛：进不了赛场，{}", message(&reply)));
+                self.turn_away(&format!("进不了赛场，{}", message(&reply)), end);
+                break;
             }
             (since, world) = (reply["seq"].clone(), reply["wseq"].clone());
 
-            let (x, y) = ARENA_POND;
-            self.bring_pet("cast")?;
-            let body = json!({"action": "cast", "spot": "pond", "bait": "", "bx": x, "by": y});
-            let reply = self.api("/act", Some(body))?;
-            self.apply(&reply["state"]);
+            let (mut spot, mut float) = ("pond", ARENA_POND);
+            if at_sea {
+                match sail::next_move(&reply["sail"], reply["now"].as_f64().unwrap_or(0.0)) {
+                    Move::Cast { stand: on_board, float: beside } => (spot, stand, float) = ("sea", on_board, beside),
+                    Move::Over => {
+                        self.contest_from = end;
+                        break;
+                    }
+                    _ if last_cast.elapsed() > patience => {
+                        self.contest_from = self.game_time() + BOAT_REST;
+                        break;
+                    }
+                    other => {
+                        if let Move::Say(said) = other {
+                            words = said;
+                        }
+                        pause(1000, 1500);
+                        continue;
+                    }
+                }
+            }
+            let ((x, y), (bx, by)) = (stand, float);
+            let place = json!({"x": x, "y": y, "face": face});
+            let reply = self.cast(json!({"action": "cast", "spot": spot, "bait": "", "bx": bx, "by": by, "arena": place}))?;
             let cast = &reply["cast"];
             if !is_true(&reply["ok"]) || cast["id"].is_null() {
-                return Err(format!("钓鱼大赛：{}", message(&reply)));
+                refusals += 1;
+                if at_sea && refusals < BOAT_REFUSALS {
+                    pause(1000, 1500);
+                    continue;
+                }
+                self.turn_away(message(&reply), end);
+                break;
             }
+            (refusals, last_cast) = (0, Instant::now());
             casts -= 1;
             wait_for_bite(cast)?;
             let contest = self.reel(cast["id"].clone())?;
@@ -1533,6 +1595,12 @@ impl Bot {
         self.api("/presence", Some(json!({"leave": true})))?;
         self.check_again = true; // The next check follows at once and does the farm work
         Ok(())
+    }
+
+    /// Asking again would not help, and the farm would stand still until the contest is over.
+    fn turn_away(&mut self, why: &str, end: f64) {
+        self.contest_from = end;
+        self.log(&format!("钓鱼大赛：{why}，这一场不钓了"));
     }
 
     /// Digs for treasure until the farm has its first points. Everything else waits until then.
@@ -1629,8 +1697,25 @@ impl Bot {
         seen
     }
 
+    /// Throws out a line and notes what its bait cost. Every water has its price, also in a contest, but the casts of a
+    /// contest whose fish cannot be sold any more are free.
+    fn cast(&mut self, body: Value) -> Result<Value, String> {
+        self.bring_pet("cast")?;
+        let (price, before) = {
+            let shared = lock(&self.state);
+            let spot = menu::list(&shared.catalog["spots"]).find(|spot| spot["id"] == body["spot"]);
+            (spot.map_or(0, |spot| menu::number(&spot["bait"])), shared.count.spent)
+        };
+        let reply = self.api("/act", Some(body))?;
+        self.apply(&reply["state"]);
+        // The player may have bought something on the farm page meanwhile.
+        self.bait = (lock(&self.state).count.spent - before).clamp(0, price);
+        Ok(reply)
+    }
+
     /// Returns the contest after the catch.
     fn reel(&mut self, cast: Value) -> Result<Value, String> {
+        let bait = std::mem::take(&mut self.bait);
         let mut reply = self.api("/act", Some(json!({"action": "reel", "cast": cast})))?;
         self.apply(&reply["state"]);
         let event = |kind: &str| reply["events"].as_array().into_iter().flatten().find(|e| e["type"] == kind);
@@ -1639,13 +1724,13 @@ impl Bot {
             self.fight_cast = Some(if fight["cast"].is_null() { cast } else { fight["cast"].clone() });
             lock(&self.state).big_fish = true;
             let hint = if self.config().land_big_fish { "" } else { "，去农场网页把它拉上来" };
-            self.log(&format!("钓鱼：大鱼上钩了{hint}"));
+            self.log(&format!("{}{hint}", costs::with_bait("钓鱼：大鱼上钩了", bait)));
             return Ok(reply["state"]["contest"].take());
         }
         if event("catch").is_some() {
             lock(&self.state).fish_caught += 1;
         }
-        self.log(&format!("钓鱼：{}", message(&reply)));
+        self.log(&costs::with_bait(&format!("钓鱼：{}", message(&reply)), bait));
         Ok(reply["state"]["contest"].take())
     }
 
@@ -2034,6 +2119,20 @@ mod tests {
     }
 
     #[test]
+    fn tells_what_a_dive_really_brought() {
+        let shared: State = Arc::new(Mutex::new(Shared { slot: 112, ..Default::default() }));
+        lock(&shared).catalog = json!({"items": {"pearl": {"name": "珍珠"}, "shell": {"name": "扇贝壳"}}});
+        let bot = Bot::new(shared).unwrap();
+        let told = |after: Value, late: bool| {
+            let barn = json!({"shell": 20, "kelp": 3});
+            dive::outcome(&bot.brought(["pearl", "shell", "kelp"], &barn, &after), late)
+        };
+        assert_eq!(told(json!({"pearl": 1, "shell": 22, "kelp": 3}), false), "捞到 珍珠 ×1、扇贝壳 ×2");
+        assert_eq!(told(json!({"shell": 21, "kelp": 3}), true), "捞到 扇贝壳 ×1，氧气用完了，丢了一半", "the page shows an empty bag then");
+        assert_eq!(told(json!({"shell": 20, "kelp": 3}), false), "什么也没捞到");
+    }
+
+    #[test]
     fn writes_down_what_each_purchase_cost() {
         let state = |spent: i64, wants: Value| {
             let me = json!({"plots": [], "stats": {"spent": spent}, "wants": wants});
@@ -2101,7 +2200,7 @@ mod tests {
             "卖出（小麦）：卖了 12 样东西，得 12 金币",
             "摊位：有人买走了 2 个金龟子，得 190 金币",
             "摊位：有人买走了 1 个金龟子，得 95 金币",
-            "潜水：捞到 海马 ×1，宝箱里有 58 金币，今天还能下水 1 次；升到 9 级，奖励 63 金币",
+            "潜水：捞到 海马 ×1，任务奖金 58 金币，今天还能下水 1 次；升到 9 级，奖励 63 金币",
             "大鱼：少见 鲤鱼 2.33 kg · 卖了 4 金",
         ]);
         let gold = |incomes: &[Income]| incomes.iter().map(|i| i.gold).collect::<Vec<_>>();
@@ -2556,6 +2655,180 @@ mod tests {
         assert_eq!(casts(json!({"free_left": 190, "sell_left": 0})), 0, "these only score");
         assert_eq!(casts(json!({"free_left": 9})), 9);
         assert_eq!(casts(json!({})), 0);
+    }
+
+    /// A farm with ripe wheat while a fishing contest runs. The game tells what was asked of it.
+    fn angler(slot: usize, contest: Value, answer: impl Fn(&str, &Value) -> Value + Send + 'static) -> (Bot, Receiver<String>) {
+        let _ = std::fs::remove_file(log_file(slot));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), contest: true, harvest: true, ..Default::default() };
+        let state: State = Arc::new(Mutex::new(Shared { slot, config, ..Default::default() }));
+        let (seen, asked) = channel();
+        let server = game(move |route, body| {
+            let spots = json!([{"id": "pond", "bait": 3, "level": 1}, {"id": "sea", "bait": 23, "level": 12}]);
+            let farm = |plots: Value| {
+                let me = json!({"plots": plots, "level": 12, "stats": {"spent": 100}});
+                json!({"now": now(), "me": me, "contest": contest, "catalog": {"items": {}, "spots": spots}})
+            };
+            if route.is_empty() {
+                return farm(json!([{"crop": "wheat", "ripe": true}]));
+            }
+            let leave = if is_true(&body["leave"]) { "leave" } else { "" };
+            let what = [menu::text(&body["action"]), menu::text(&body["spot"]), leave, menu::text(&body["sail"]["op"])].join(" ");
+            let _ = seen.send(format!("{route} {}", what.trim()).trim().to_owned());
+            match menu::text(&body["action"]) {
+                "harvest" => json!({"ok": true, "msg": "收了 小麦 ×5", "state": farm(json!([]))}),
+                _ => answer(route, body),
+            }
+        });
+        (Bot { server, ..Bot::new(state).unwrap() }, asked)
+    }
+
+    #[test]
+    fn a_contest_that_refuses_the_farm_does_not_hold_it_up() {
+        let start = now().floor() - 60.0;
+        let contest = json!({"on": true, "start": start, "end": start + 1200.0, "free_left": 220, "sell_left": 30, "kind": "moon"});
+        let (mut bot, asked) = angler(113, contest, |route, _| match route {
+            "/presence" => json!({"ok": true, "seq": 1, "wseq": 1}),
+            _ => json!({"ok": false, "error": "moon", "msg": "这一场在月亮上钓"}),
+        });
+        bot.check().unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/presence", "/act cast pond", "/presence leave"]);
+        assert!(bot.check_again, "the farm has waited for a while");
+        for _ in 0..2 {
+            bot.check().unwrap();
+            assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/act harvest"], "it does not try again in this contest");
+            assert!(!bot.in_contest, "so the farm can steal meanwhile");
+        }
+        assert_eq!(entries(&bot), ["钓鱼大赛：这一场在月亮上钓，这一场不钓了", "收获：收了 小麦 ×5", "收获：收了 小麦 ×5"]);
+        let _ = std::fs::remove_file(log_file(113));
+    }
+
+    #[test]
+    fn fishes_from_the_shore_in_a_lake_contest() {
+        // In front of the gate the lake begins at this height. Nobody can stand within 3 pixels of the water, and more than
+        // 62 from the shore begins the middle of the lake, where bait costs more.
+        const SHORE: i64 = 431;
+        let start = now().floor() - 60.0;
+        let contest = move |sell: i64| json!({"on": true, "start": start, "end": start + 1200.0, "free_left": 220, "sell_left": sell, "kind": "lake"});
+        let ahead = |x: &Value| (380..=420).contains(&menu::number(x));
+        let dry = move |at: &Value| ahead(&at["x"]) && menu::number(&at["y"]) >= SHORE + 3;
+        let (mut bot, asked) = angler(118, contest(1), move |route, body| match (route, menu::text(&body["action"])) {
+            ("/presence", _) => json!({"ok": is_true(&body["leave"]) || dry(body), "msg": "那里站不了人", "seq": 1, "wseq": 1}),
+            (_, "cast") => {
+                let shallow = ahead(&body["bx"]) && (3..60).contains(&(SHORE - menu::number(&body["by"])));
+                json!({"ok": dry(&body["arena"]) && shallow, "msg": "甩不到那里", "cast": {"id": "c", "bite_ms": 10, "window_ms": 30},
+                    "state": {"me": {"plots": [], "stats": {"spent": 103}}}})
+            }
+            _ => json!({"ok": true, "msg": "钓到普通的鲫鱼（0.43 kg），卖了 5 金币", "events": [{"type": "catch"}],
+                "state": {"me": {"plots": []}, "contest": contest(0)}}),
+        });
+        bot.check().unwrap();
+        assert_eq!(entries(&bot), ["钓鱼：钓到普通的鲫鱼（0.43 kg），卖了 5 金币（鱼饵花了 3 金币）"]);
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/presence", "/act cast pond", "/act reel", "/presence leave"]);
+        let _ = std::fs::remove_file(log_file(118));
+    }
+
+    /// A sea contest that began a minute ago, with this many fish that can still be sold.
+    fn at_sea(sell: i64) -> Value {
+        let start = now().floor() - 60.0;
+        json!({"on": true, "start": start, "end": start + 1200.0, "free_left": 220, "sell_left": sell, "kind": "sea"})
+    }
+
+    /// What the arena tells somebody on a boat that has come to rest a while ago, unless `me` or `arrival` say something else.
+    fn on_board(phase: &str, way: Value, arrival: f64) -> Value {
+        let boat = json!({"id": 0, "cap": "a", "crew": [["a", "甲", 0, 1], ["b", "我", 1, 1]], "leg": [1, 0.0, 0.0, 0.0, 880.0, 260.0, arrival, 1, 0]});
+        let me = json!({"boat": 0, "seat": 1, "cap": false, "zone": "deep", "patch": "d1", "stock": 2, "way": way});
+        json!({"ok": true, "now": now(), "seq": 1, "wseq": 1, "sail": {"phase": phase, "boats": [boat], "me": me}})
+    }
+
+    #[test]
+    fn fishes_from_a_boat_in_a_sea_contest() {
+        let (mut looks, mut casts, mut left) = (0, 0, 2);
+        let answers = Mutex::new(move |route: &str, body: &Value| match (route, menu::text(&body["action"])) {
+            ("/presence", _) => {
+                looks += 1;
+                match looks {
+                    1 => on_board("play", json!({"st": "ask", "my": 0}), 0.0),
+                    2 => on_board("play", json!({"st": "go"}), now() + 1.0),
+                    _ => on_board("play", Value::Null, 0.0),
+                }
+            }
+            (_, "cast") => {
+                casts += 1;
+                let beside = (menu::number(&body["bx"]) - 880).abs() < 184 && (menu::number(&body["by"]) - 260).abs() < 184;
+                assert!(beside && body["arena"]["x"].is_number() && body["bait"] == "", "{body}");
+                // The player buys something for 500 gold on the farm page before the last cast.
+                let spent = [100, 123, 646][casts - 1];
+                match casts {
+                    1 => json!({"ok": false, "error": "moving", "msg": "船还在开，停稳了再下竿"}),
+                    _ => json!({"ok": true, "cast": {"id": "c", "bite_ms": 10, "window_ms": 30}, "state": {"me": {"plots": [], "stats": {"spent": spent}}}}),
+                }
+            }
+            _ => {
+                left -= 1;
+                json!({"ok": true, "msg": "钓到普通的带鱼（0.3 kg），卖了 12 金币", "events": [{"type": "catch"}],
+                    "state": {"me": {"plots": []}, "contest": at_sea(left)}})
+            }
+        });
+        let (mut bot, asked) = angler(114, at_sea(2), move |route, body| (answers.lock().unwrap())(route, body));
+        lock(&bot.state).config.sea_contest = true;
+        bot.check().unwrap();
+        let asked: Vec<String> = asked.try_iter().collect();
+        let one = ["/presence", "/act cast sea", "/act reel"];
+        let expected = [vec!["/presence", "/presence vote", "/presence", "/act cast sea"], one.to_vec(), one.to_vec(), vec!["/presence leave"]].concat();
+        assert_eq!(asked, expected);
+        let fish = "钓鱼：钓到普通的带鱼（0.3 kg），卖了 12 金币（鱼饵花了 23 金币）";
+        assert_eq!(entries(&bot), [fish; 2], "a boat on its way is no reason to give up, and only bait counts as bait");
+        assert!(bot.check_again, "the farm has waited for a while");
+        let _ = std::fs::remove_file(log_file(114));
+    }
+
+    #[test]
+    fn pays_for_bait_at_sea_only_when_the_player_wants_that() {
+        let (mut bot, asked) = angler(117, at_sea(30), |_, _| on_board("play", Value::Null, 0.0));
+        bot.check().unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/act harvest"], "the farm goes on as if there was no contest");
+        assert!(!bot.in_contest && bot.next_contest().is_none(), "nothing waits for it");
+        assert_eq!(lock(&bot.state).contest, "大赛在海上，这一场不去", "the window tells why");
+        {
+            let config = &mut lock(&bot.state).config;
+            (config.contest, config.sea_contest) = (false, true);
+        }
+        bot.fish_contest(&json!({}), &at_sea(1), Duration::from_millis(100)).unwrap();
+        assert_eq!(asked.try_iter().take(2).collect::<Vec<_>>(), ["/presence", "/act cast sea"], "each kind has its own switch");
+        let _ = std::fs::remove_file(log_file(117));
+    }
+
+    #[test]
+    fn small_farms_do_not_pay_for_fish_that_they_cannot_sell() {
+        let config = Config { sea_contest: true, ..Default::default() };
+        let catalog = json!({"spots": [{"id": "pond", "level": 1}, {"id": "sea", "level": 12}]});
+        let goes = |level: i64| joins(&at_sea(30), &json!({"level": level}), &catalog, &config);
+        assert!(goes(12), "from this level on the game buys the fish");
+        assert!(!goes(11), "below it a cast at sea only scores, and still costs bait");
+    }
+
+    #[test]
+    fn goes_back_to_the_farm_when_the_sea_monster_comes() {
+        let (mut bot, asked) = angler(115, at_sea(30), |_, _| on_board("boss", Value::Null, 0.0));
+        lock(&bot.state).config.sea_contest = true;
+        bot.check().unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/presence", "/presence leave"]);
+        bot.check().unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/act harvest"], "no more fish bite in this contest");
+        let _ = std::fs::remove_file(log_file(115));
+    }
+
+    #[test]
+    fn does_not_wait_forever_for_a_boat() {
+        let (mut bot, asked) = angler(116, at_sea(30), |_, _| on_board("play", json!({"st": "hold"}), 0.0));
+        lock(&bot.state).config.sea_contest = true;
+        bot.fish_contest(&json!({}), &at_sea(30), Duration::from_millis(100)).unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/presence", "/presence", "/presence leave"]);
+        bot.check().unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/act harvest"], "the farm gets its turn");
+        assert!((bot.contest_from - now() - BOAT_REST).abs() < 5.0, "it comes back to the contest after a while");
+        let _ = std::fs::remove_file(log_file(116));
     }
 
     /// A farm on the day of a treasure contest. The game tells what was asked of it, and what the window showed then.

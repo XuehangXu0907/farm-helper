@@ -3,6 +3,7 @@
 use crate::thefts::{local, Day};
 
 const GOODS: &str = "买别人的货";
+const BAIT: &str = "鱼饵";
 const OTHER: &str = "其他";
 
 /// The line of the table for what is paid once and then helps to earn more.
@@ -21,16 +22,17 @@ const LASTING: [Group; 7] = [
     ("买动物", &["买动物"]),
     ("健身、英雄", &["健身", "升级英雄", "解锁英雄"]),
 ];
-const DAILY: [Group; 4] = [
+const DAILY: [Group; 5] = [
     ("种子、肥料", &["播种", "Plant", "买肥料", "Buy"]),
     (GOODS, &["买缺的货", WANT]),
     ("饲料、零食、配种", &["买饲料", "买零食", "配种"]),
+    (BAIT, &["钓鱼"]),
     (OTHER, &["买东西"]),
 ];
 const WANT: &str = "求购";
 /// Small things that are bought again and again.
-const SUPPLIES: [(&str, &str); 6] =
-    [("播种", "种子"), ("Plant", "种子"), ("买肥料", "肥料"), ("Buy", "肥料"), ("买饲料", "饲料"), ("买零食", "零食")];
+const SUPPLIES: [(&str, &str); 7] =
+    [("播种", "种子"), ("Plant", "种子"), ("买肥料", "肥料"), ("Buy", "肥料"), ("买饲料", "饲料"), ("买零食", "零食"), ("钓鱼", BAIT)];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cost {
@@ -178,6 +180,15 @@ pub fn with_price(text: String, taken: i64) -> String {
     format!("{}（花了 {taken} 金币）{}", &text[..end], &text[end..])
 }
 
+/// Adds what the bait cost to an entry about a catch, which may go on with a bounty or a new level.
+pub fn with_bait(text: &str, gold: i64) -> String {
+    if gold <= 0 {
+        return text.into();
+    }
+    let (catch, rest) = text.split_at(text.find('；').unwrap_or(text.len()));
+    format!("{catch}（鱼饵花了 {gold} 金币）{rest}")
+}
+
 /// Adds up the costs. `spent` is what the game counted itself.
 pub fn table(costs: &[Cost], spent: i64, now: i64) -> Vec<Line> {
     let today = local(now).0;
@@ -186,7 +197,7 @@ pub fn table(costs: &[Cost], spent: i64, now: i64) -> Vec<Line> {
     lines.extend(Line::of_groups("日常开销", &DAILY, &amounts, today));
     lines.push(Line::of("求购押金", true, costs.iter().map(|c| (c.day, c.deposit)), today));
     let known = costs.iter().map(|c| c.gold + c.deposit).sum();
-    completed(lines, known, spent, ["不是应用花的", "游戏统计的总花费"])
+    completed(lines, known, spent, ["应用没记到的花费", "游戏统计的总花费"])
 }
 
 impl Cost {
@@ -225,6 +236,9 @@ mod tests {
             ("训练宠物：屎壳郎升到 2 级：扫一坨屎多得 1 袋肥料（花了 134 金币）", "宠物", "屎壳郎升到 2 级", 134),
             ("买缺的货（羊毛 ×2，112 金币）：买了 ˗ˋ小禾 的 2 个羊毛，花了 112 金币", GOODS, "买了 ˗ˋ小禾 的 2 个羊毛", 112),
             ("解锁英雄（亚托克斯）：用 万能碎片 3 解锁了亚托克斯（花了 9 金币）", "健身、英雄", "用 万能碎片 3 解锁了亚托克斯", 9),
+            ("钓鱼：钓到普通的小龙虾（0.04 kg），卖了 1 金币（鱼饵花了 3 金币）", "鱼饵", "鱼饵", 3),
+            ("钓鱼：钓到普通的鲫鱼（0.43 kg），放进仓库了（鱼饵花了 3 金币）；完成悬赏：75 金币、金鱼饵 ×1", "鱼饵", "鱼饵", 3),
+            ("钓鱼：大鱼上钩了（鱼饵花了 23 金币）", "鱼饵", "鱼饵", 23),
             ("买东西：买了 2 个金饵（100 金币）", "其他", "买了 2 个金饵", 100),
             ("一个新的按钮：弄好了，花了 5 金币", "其他", "弄好了", 5),
         ] {
@@ -312,7 +326,7 @@ mod tests {
             line("种子、肥料", Some(7), 9, false),
             line("求购押金", Some(0), 58, true),
         ];
-        let rest = |gold| line("不是应用花的", None, gold, true);
+        let rest = |gold| line("应用没记到的花费", None, gold, true);
         let counted = |gold| line("游戏统计的总花费", None, gold, true);
         let lines = table(&all, 1000, NOW);
         assert_eq!(lines[..known.len()], known);
@@ -321,6 +335,14 @@ mod tests {
         assert_eq!(table(&all, 500, NOW)[known.len()..], [counted(500)], "no amount below zero");
         assert_eq!(table(&[], 40, NOW), [rest(40), counted(40)]);
         assert_eq!(table(&[], 0, NOW), []);
+    }
+
+    #[test]
+    fn tells_what_the_bait_for_a_fish_cost() {
+        assert_eq!(with_bait("钓鱼：大鱼上钩了", 23), "钓鱼：大鱼上钩了（鱼饵花了 23 金币）");
+        let bounty = |bait: &str| format!("钓鱼：钓到普通的鲫鱼（0.43 kg），卖了 3 金币{bait}；完成悬赏：75 金币、金鱼饵 ×1");
+        assert_eq!(with_bait(&bounty(""), 3), bounty("（鱼饵花了 3 金币）"), "in front of what else the fish brought");
+        assert_eq!(with_bait("钓鱼：大鱼上钩了", 0), "钓鱼：大鱼上钩了", "late casts of a contest cost nothing");
     }
 
     #[test]

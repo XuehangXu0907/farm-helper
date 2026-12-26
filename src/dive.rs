@@ -27,12 +27,10 @@ fn cues() -> String {
             id: t.n.i, kind: t.n.kind, item: t.n.item, zone: t.n.zone, x: t.img.x, y: t.img.y,
             at: place(dive, t.img.x, t.img.y),
         }));
-        const bag = [...(bar?.querySelectorAll('.fg-dive-bag li[title]') ?? [])];
         return { dive: {
             air: parseInt(bar?.querySelector('.fg-dive-sec')?.innerText), busy: dive.busy, done: dive.done,
             x: dive.player.x, y: dive.player.y, top: dive.TOP, speed: dive.SPEED, deep: dive.deep, things,
             foes: dive.foes.map(f => ({ kind: f.f.kind, x: f.f.x, y: f.f.y, range: f.f.range })),
-            bag: bag.map(li => ({ name: li.title, count: li.innerText.trim() })),
         } };
     }";
     let shore = r"
@@ -49,13 +47,8 @@ fn cues() -> String {
 
 const GO_UP: &str = "[...document.querySelectorAll('.fg-dive-bar .fg-btn')].pop()?.click()";
 
-/// A thing that can be found in the sea.
-pub struct Find {
-    pub name: String,
-    pub price: f64,
-}
-
-pub type Finds = HashMap<String, Find>;
+/// What the things in the sea sell for.
+pub type Prices = HashMap<String, f64>;
 
 struct Water {
     x: f64,
@@ -66,8 +59,8 @@ struct Water {
 }
 
 /// What something is worth, in gold.
-fn worth(thing: &Value, finds: &Finds) -> f64 {
-    let price = finds.get(text(&thing["item"])).map(|f| f.price);
+fn worth(thing: &Value, prices: &Prices) -> f64 {
+    let price = prices.get(text(&thing["item"])).copied();
     match text(&thing["kind"]) {
         "bubble" => 12.0, // More air is time for one or two more finds
         "sand" => 4.0,    // Often empty
@@ -94,7 +87,7 @@ fn meets_foe(from: (f64, f64), to: (f64, f64), foes: &Value) -> bool {
 }
 
 /// The find that pays best for its time and still leaves enough air for the way up.
-fn next_find<'a>(water: &Water, things: &'a Value, foes: &Value, deep: i64, finds: &Finds) -> Option<&'a Value> {
+fn next_find<'a>(water: &Water, things: &'a Value, foes: &Value, deep: i64, prices: &Prices) -> Option<&'a Value> {
     let score = |thing: &Value| {
         let (x, y) = (thing["x"].as_f64()?, thing["y"].as_f64()?);
         let mut time = (x - water.x).hypot(y - water.y) / water.speed + PICK_TIME;
@@ -102,7 +95,7 @@ fn next_find<'a>(water: &Water, things: &'a Value, foes: &Value, deep: i64, find
             time += STING;
         }
         let way_up = (y - water.top).max(0.0) / water.speed + if meets_foe((x, y), (x, water.top), foes) { STING } else { 0.0 };
-        (time + way_up + SPARE_AIR <= water.air).then(|| worth(thing, finds) / time)
+        (time + way_up + SPARE_AIR <= water.air).then(|| worth(thing, prices) / time)
     };
     list(things)
         .filter(|t| number(&t["zone"]) <= deep && is_true(&t["at"]["clear"]))
@@ -111,34 +104,36 @@ fn next_find<'a>(water: &Water, things: &'a Value, foes: &Value, deep: i64, find
         .map(|(_, thing)| thing)
 }
 
-/// Makes one dive and returns what came up.
-pub fn play(url: &str, profile: &Path, finds: &Finds) -> Result<String, String> {
-    with_page(url, profile, |browser| dive(browser, finds))
+/// Makes one dive. Returns whether the air ran out.
+pub fn play(url: &str, profile: &Path, prices: &Prices) -> Result<bool, String> {
+    with_page(url, profile, |browser| dive(browser, prices))
+}
+
+/// The dive as the log tells it.
+pub fn outcome(brought: &[String], late: bool) -> String {
+    let found = if brought.is_empty() { "什么也没捞到".to_owned() } else { format!("捞到 {}", brought.join("、")) };
+    if late { format!("{found}，氧气用完了，丢了一半") } else { found }
 }
 
 fn point(at: &Value) -> (f64, f64) {
     (at["x"].as_f64().unwrap_or(0.0), at["y"].as_f64().unwrap_or(0.0))
 }
 
-fn dive(browser: &mut Browser, finds: &Finds) -> Result<String, String> {
+fn dive(browser: &mut Browser, prices: &Prices) -> Result<bool, String> {
     browser.show_all()?;
     let cues = cues();
     let started = Instant::now();
-    let (mut clicks, mut bag, mut late) = (0, None, false);
+    let (mut clicks, mut under, mut late) = (0, false, false);
     while started.elapsed() < TOTAL_LIMIT {
         let seen = browser.evaluate(&cues)?;
         let water = &seen["dive"];
         if water.is_object() {
-            let found = list(&water["bag"]).map(|item| {
-                let name = text(&item["name"]);
-                format!("{} ×{}", finds.get(name).map_or(name, |f| &f.name), text(&item["count"]))
-            });
-            bag = Some(found.collect::<Vec<_>>().join("、"));
             let part = |name: &str| water[name].as_f64().unwrap_or(0.0);
-            late = part("air") <= 0.0;
-            if !is_true(&water["busy"]) && !is_true(&water["done"]) && !late && water["air"].is_number() {
+            under = true;
+            late = water["air"].as_f64().map_or(late, |air| air <= 0.0);
+            if !is_true(&water["busy"]) && !is_true(&water["done"]) && part("air") > 0.0 {
                 let now = Water { x: part("x"), y: part("y"), top: part("top"), speed: part("speed").max(1.0), air: part("air") };
-                match next_find(&now, &water["things"], &water["foes"], number(&water["deep"]), finds) {
+                match next_find(&now, &water["things"], &water["foes"], number(&water["deep"]), prices) {
                     Some(thing) => browser.click(point(&thing["at"]))?,
                     None => drop(browser.evaluate(GO_UP)?),
                 }
@@ -147,10 +142,8 @@ fn dive(browser: &mut Browser, finds: &Finds) -> Result<String, String> {
             std::thread::sleep(Duration::from_millis(60));
             continue;
         }
-        if let Some(bag) = bag {
-            // Back on the shore.
-            let found = if bag.is_empty() { "什么也没捞到".to_owned() } else { format!("捞到 {bag}") };
-            return Ok(if late { format!("{found}，氧气用完了，丢了一半") } else { found });
+        if under {
+            return Ok(late); // Back on the shore
         }
         let target = if seen["start"].is_object() { &seen["start"] } else { &seen["hut"] };
         if !target.is_object() {
@@ -183,14 +176,14 @@ mod tests {
         json!({"id": id, "kind": "item", "item": item, "zone": 1, "x": x, "y": y, "at": {"clear": true}})
     }
 
-    fn sea(prices: &[(&str, f64)]) -> Finds {
-        prices.iter().map(|(id, price)| (id.to_string(), Find { name: format!("<{id}>"), price: *price })).collect()
+    fn sea(prices: &[(&str, f64)]) -> Prices {
+        prices.iter().map(|(id, price)| (id.to_string(), *price)).collect()
     }
 
     fn choice(air: f64, things: Value, foes: Value) -> Option<i64> {
-        let finds = sea(&[("shell", 2.0), ("pearl", 47.0)]);
+        let prices = sea(&[("shell", 2.0), ("pearl", 47.0)]);
         let water = Water { x: 160.0, y: 50.0, top: 40.0, speed: 48.0, air };
-        next_find(&water, &things, &foes, 2, &finds).map(|t| number(&t["id"]))
+        next_find(&water, &things, &foes, 2, &prices).map(|t| number(&t["id"]))
     }
 
     #[test]
@@ -223,12 +216,12 @@ mod tests {
         let folder = std::path::PathBuf::from(std::env::var("FARM_TEST_PROFILES").unwrap());
         let runs = [81, 82].map(|farm| {
             let (server, profile) = (server.clone(), folder.join(format!("dive{farm}")));
-            let finds = sea(&[("nautilus", 23.0), ("pearl", 47.0), ("conch", 10.0), ("red_coral", 10.0), ("urchin", 8.0)]);
+            let prices = sea(&[("nautilus", 23.0), ("pearl", 47.0), ("conch", 10.0), ("red_coral", 10.0), ("urchin", 8.0)]);
             std::thread::spawn(move || {
                 let started = Instant::now();
-                let found = play(&format!("{server}/farm/dive{farm}"), &profile, &finds).unwrap();
-                println!("{found} in {}s", started.elapsed().as_secs());
-                assert!(found.starts_with("捞到") && !found.contains("氧气用完"));
+                let late = play(&format!("{server}/farm/dive{farm}"), &profile, &prices).unwrap();
+                println!("dive{farm} took {}s", started.elapsed().as_secs());
+                assert!(!late, "the air ran out");
             })
         });
         let failed = runs.into_iter().filter_map(|run| run.join().err()).count();

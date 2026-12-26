@@ -565,8 +565,8 @@ mod tests {
 
     /// Texts that are only looked for in the log or on the page of the game, or that get their other half before they are shown.
     const NOT_SHOWN: [&str; 40] = [
-        "刚熟", "卖给", "卖给 ", "挖矿：{ate}{place}{found}", "钓鱼：大鱼上钩了{hint}", " 金币", " 金", "先押 ", "退回 ",
-        "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{}（得 {} 金币）{}", "卖了 ", " 拉上来了", "从 ", " 家偷了 ", " 个",
+        "刚熟", "卖给", "卖给 ", "挖矿：{ate}{place}{found}", " 金币", " 金", "先押 ", "退回 ",
+        "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{catch}（鱼饵花了 {gold} 金币）{rest}", "{}（得 {} 金币）{}", "卖了 ", " 拉上来了", "从 ", " 家偷了 ", " 个",
         "先给更赚的单", "今天的额度{limit}，{}恢复后交", "小", "一般", "赚头{small}，占 {:.0} 点额度只多赚 {gain:.0} 金币", "领奖励（",
         "全服交了 {}/{} 个，交满后发奖{share}", "买 {count} 份 ", "{}后{}", "再喂", "能收", "{}长大 {}/{}，{detail}", "{}在产房里", "放{}配 ",
         "买母的 ", "买公的 ", "训练 ", "一共偷成 {}。被咬和没偷到的不算", "挖宝大赛：第 {rank} 名{prize}", "下载", "桌面",
@@ -609,7 +609,7 @@ mod tests {
         ("大鱼：少见 桃花鱼 0.39 kg · 卖了 12 金图鉴新收录+3 分", "Big fish: uncommon peach blossom fish 0.39 kg · sold for 12 gold, new in the fish book, 3 points", "대어: 고급 복사꽃 물고기 0.39 kg · 12골드에 판매, 도감에 새로 등록, 3점"),
         ("大鱼：深海鱼王 海怪巨鱿王 拉上来了 · 1,600 金 · 300 经验", "Big fish: landed kraken king, king of the deep sea · 1,600 gold · 300 XP", "대어: 심해의 왕 바다괴물 오징어왕 끌어올림 · 1,600골드 · 경험치 300"),
         ("钓鱼：钓到少见的鲶鱼（1.8 kg），卖了 4 金币，图鉴新收录；完成悬赏：20 金币、金鱼饵 ×2", "Fishing: caught an uncommon catfish (1.8 kg), sold for 4 gold, new in the fish book; bounty done: 20 gold, golden bait ×2", "낚시: 고급 메기 낚음(1.8 kg), 4골드에 판매, 도감에 새로 등록; 현상금 달성: 20골드, 황금 미끼 2개"),
-        ("钓鱼：钓上来一个烂木头……", "Fishing: pulled up a rotten wood…", "낚시: 썩은 나무 낚음…"),
+        ("钓鱼：钓上来一个烂木头……（鱼饵花了 3 金币）", "Fishing: pulled up a rotten wood… (bait cost 3 gold)", "낚시: 썩은 나무 낚음…(미끼값 3골드)"),
         ("帮浇水：帮小满的小麦浇了水", "Water: watered wheat of 小满", "물주기: 小满의 밀에 물 줌"),
         ("幼崽进牧场：2星公魔沼蛙幼崽住进牧场了，能陪你 12 天", "Young to the ranch: a young male gromp of 2 stars moved to the ranch, stays for 12 days", "새끼를 목장으로: 별 2개 새끼 심술두꺼비 수컷이 목장에 들어옴, 12일 동안 함께함"),
         ("打扫：扫了 3 坨，得到肥料 ×3", "Clean: swept up 3, got fertilizer ×3", "청소: 3덩이 치움, 비료 3개 얻음"),
@@ -620,7 +620,7 @@ mod tests {
         ("捐博物馆：捐给博物馆：小麦、胡萝卜、番茄 等 5 件", "Donate to the museum: donate to the museum: wheat, carrot, tomato and more, 5 in all", "박물관 기증: 박물관에 기증: 밀, 당근, 토마토 등 5개"),
         ("换掉赚头小的订单（占 40 点额度，只多赚 12 金币）：这单不做了，下一单 30 分钟后来", "Swap an order that earns little (only 12 gold more for 40 points of the limit): dropped this order, the next one comes in 30 min", "벌이가 적은 주문 교체(한도 40점에 12골드만 더 벎): 이 주문은 그만둠, 다음 주문은 30분 후에 옴"),
         ("求购（鹅绒 ×2，每个 26 金币）：挂出去了：收 2 个鹅绒，一个 26 金币（先押 52 金币）", "Buy request (goose down ×2, 26 gold each): posted: buying goose down ×2, 26 gold each (52 gold as a deposit)", "구매 요청(거위 솜털 2개, 개당 26골드): 올림: 거위 솜털 2개 구매, 개당 26골드(보증금 52골드)"),
-        ("潜水：什么也没捞到，氧气用完了，丢了一半，宝箱里有 58 金币，今天还能下水 1 次", "Diving: found nothing, the oxygen ran out, half of it was lost, 58 gold in a chest, 1 dive left today", "잠수: 아무것도 못 건짐, 산소가 떨어짐, 절반을 잃음, 보물 상자에 58골드, 오늘 잠수 1번 남음"),
+        ("潜水：捞到 珍珠 ×1、扇贝壳 ×2，氧气用完了，丢了一半，任务奖金 58 金币，今天还能下水 1 次", "Diving: brought up pearl ×1, scallop shell ×2, the oxygen ran out, half of it was lost, 58 gold for the task, 1 dive left today", "잠수: 진주 1개, 가리비 껍데기 2개 건짐, 산소가 떨어짐, 절반을 잃음, 임무 보상 58골드, 오늘 잠수 1번 남음"),
         ("解锁英雄（ahri）：用 阿狸碎片 4、万能碎片 36 解锁了阿狸", "Unlock heroes (ahri): unlocked Ahri with Ahri shards ×4, wild shards ×36", "영웅 잠금 해제(ahri): 아리 조각 4개, 만능 조각 36개로 아리 잠금 해제"),
         ("训练宠物：小猫升到 3 级：钓到稀有、史诗、传说的机会多 12%（花了 300 金币）", "Train pet: kitten reached level 3: 12% better chance of rare, epic and legendary fish (for 300 gold)", "펫 훈련: 아기 고양이 레벨 3 달성: 희귀, 영웅, 전설 물고기 확률 12% 증가(300골드 씀)"),
         ("配种（放豆浆，幼崽多一星）：两只鸡配上了，8 小时后生（花了 40 金币）", "Breed (放豆浆, one more star for the young): chicken pair mated, young after 8h (for 40 gold)", "교배(放豆浆, 새끼 별 하나 추가): 닭 두 마리 교배함, 8시간 후 출산(40골드 씀)"),

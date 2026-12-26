@@ -51,6 +51,9 @@
 溜大鱼 | land big fish | 대어 끌어올리기
 在后台打开网页真的去溜 | really lands them on the farm page in the background | 백그라운드에서 농장 웹페이지를 열어 실제로 끌어올림
 钓鱼大赛 | fishing contest | 낚시 대회
+湖边的那种，在岸边每竿付 {#} 金币饵钱 | the one at the lake, from the shore, with {} gold of bait for each cast | 호숫가 대회로 물가에서 던질 때마다 미끼값 {}골드
+海钓大赛 | sea fishing contest | 바다낚시 대회
+坐船出海的那种，每竿付 {#} 金币饵钱 | the one on boats, with {} gold of bait for each cast | 배를 타고 나가는 대회로 던질 때마다 미끼값 {}골드
 只钓能卖钱的前 30 竿，期间不收菜不偷菜 | only the first 30 casts, because later fish bring no gold. No harvesting or stealing meanwhile | 골드를 버는 처음 30번만 낚고, 그동안 수확과 서리는 안 함
 挖矿 | mining | 채굴
 体力够 30 点就去。先看遍电梯能到的每一层，哪里每点体力最赚就挖哪里，不是越深越好。也炼锭、升级镐子 | goes with 30 energy. Looks at every level the elevator reaches first, then digs wherever a point of energy brings most, which is not always the deepest. Also smelts bars and upgrades the pickaxe | 체력이 30이면 감. 먼저 승강기가 서는 층을 모두 둘러보고, 체력 1당 가장 많이 버는 곳을 캠. 깊다고 더 좋은 건 아님. 주괴 제련과 곡괭이 강화도 함
@@ -150,6 +153,7 @@
 已移除这个农场 | this farm was removed | 이 농장을 제거함
 大赛 | contest | 대회
 大赛进行中 | contest running | 대회 진행 중
+大赛在海上，这一场不去 | sea contest, not taking part | 바다낚시 대회라 참가하지 않음
 大赛 {#} 分 | contest: {} points | 대회 {}점
 第 {#} 名 | place {} | {}위
 还剩 {#} 竿 | {} cast(s) left | {}번 남음
@@ -174,6 +178,7 @@
 设置没有保存 | the settings were not saved | 설정을 저장하지 못함
 正在溜大鱼 | landing a big fish | 대어 끌어올리는 중
 大鱼上钩了 | a big fish is on the hook | 대어가 걸림
+鱼饵花了 {#} 金币 | bait cost {} gold | 미끼값 {}골드
 去农场网页把它拉上来 | land it on the farm page | 농장 웹페이지에서 끌어올리세요
 去农场网页把它拉上来，之后会继续钓鱼 | land it on the farm page, then fishing goes on | 농장 웹페이지에서 끌어올리면 낚시를 계속합니다
 打开农场网页 | open the farm page | 농장 웹페이지 열기
@@ -571,6 +576,7 @@
 没有说明 | no explanation | 설명 없음
 没收到咬钩时间 | the game did not tell when the fish bites | 입질 시간을 받지 못함
 还没有能钓鱼的地方 | no place to fish yet | 아직 낚시할 곳이 없음
+任务奖金 {#} 金币 | {} gold for the task | 임무 보상 {}골드
 宝箱里有 {#} 金币 | {} gold in a chest | 보물 상자에 {}골드
 今天还能下水 {#} 次 | {} dive(s) left today | 오늘 잠수 {}번 남음
 抓到 {} | caught {} | {} 잡음
@@ -589,6 +595,7 @@
 下不了水 | could not dive | 물에 들어가지 못함
 潜得太久了 | the dive took too long | 잠수가 너무 오래 걸림
 进不了赛场 | could not enter the contest | 대회장에 들어가지 못함
+这一场不钓了 | no more fishing in this one | 이번 대회에서는 더 낚시하지 않음
 {}要付饵钱 | {} costs bait | {}은/는 미끼값이 듦
 改回{} | back to {} | {}으로/로 되돌림
 大鱼 | big fish | 대어
@@ -635,7 +642,6 @@ Edge 启动太慢 | Edge took too long to start | Edge가 너무 늦게 시작�
 零食 | treats | 간식
 日常开销 | running costs | 일상 지출
 求购押金 | deposits for requests | 구매 요청 보증금
-不是应用花的 | not spent by the app | 앱이 쓰지 않은 것
 游戏统计的总花费 | total counted by the game | 게임이 집계한 총지출
 卖给商店 | sold to the shop | 상점에 판매
 卖给别的玩家 | sold to players | 다른 플레이어에게 판매
@@ -644,11 +650,12 @@ Edge 启动太慢 | Edge took too long to start | Edge가 너무 늦게 시작�
 卖出{} | sold {} | {} 판매
 的东西 | goods | 물건
 矿洞里的金币 | gold from the mine | 광산에서 나온 골드
-海底宝箱 | sunken chests | 바닷속 보물 상자
+潜水任务 | diving tasks | 잠수 임무
 钓到的鱼 | caught fish | 잡은 물고기
 卖东西 | sales | 물건 판매
 别的收入 | other income | 기타 수입
 应用没记到的 | not seen by the app | 앱이 기록하지 못한 것
+应用没记到的花费 | spending not seen by the app | 앱이 기록하지 못한 지출
 游戏统计的总收入 | total counted by the game | 게임이 집계한 총수입
 赚了 | earned | 수입
 花了 | spent | 지출
@@ -662,10 +669,10 @@ Edge 启动太慢 | Edge took too long to start | Edge가 너무 늦게 시작�
 一共赚了、花了多少是游戏自己统计的，今天的和下面的分类按应用的记录 | the totals come from the game itself. Today and the kinds below come from the records of the app | 전체 수입과 지출은 게임이 직접 센 값이고, 오늘 값과 아래 분류는 앱의 기록입니다
 还没有收入 | no income yet | 아직 수입이 없습니다
 卖了东西、交了订单、领了奖励以后，赚在哪里、赚了多少都会记在这里 | after sales, orders and rewards, this shows where the gold came from | 물건을 팔거나 주문을 내거나 보상을 받으면 어디서 얼마를 벌었는지 여기에 적힙니다
-应用没记到的：你在网页上自己赚的，装应用以前赚的，还有旧版没写进日志的悬赏、升级奖励和海底宝箱 | not seen by the app: what you earned yourself on the farm page or before you had the app, and bounties, level rewards and sunken chests that older versions did not write down | 앱이 기록하지 못한 것: 웹페이지에서 직접 번 것, 앱을 쓰기 전에 번 것, 옛 버전이 적지 않은 현상금, 레벨 보상, 바닷속 보물 상자
+应用没记到的：你在网页上自己赚的，装应用以前赚的，还有旧版没写进日志的悬赏、升级奖励和潜水任务 | not seen by the app: what you earned yourself on the farm page or before you had the app, and bounties, level rewards and diving tasks that older versions did not write down | 앱이 기록하지 못한 것: 웹페이지에서 직접 번 것, 앱을 쓰기 전에 번 것, 옛 버전이 적지 않은 현상금, 레벨 보상, 잠수 임무
 还没有花费 | nothing spent yet | 아직 지출이 없습니다
 买了东西以后，花在哪里、花了多少都会记在这里 | after you buy something, this shows where the gold went | 물건을 사면 어디에 얼마를 썼는지 여기에 적힙니다
-不是应用花的：总花费减去应用花的，比如你在网页上买的，还有装应用以前花的 | not spent by the app: the total less what the app spent, for example what you bought on the farm page or before you had the app | 앱이 쓰지 않은 것: 총지출에서 앱이 쓴 것을 뺀 값으로, 웹페이지에서 직접 샀거나 앱을 쓰기 전에 쓴 것입니다
+应用没记到的花费：总花费减去应用记到的，比如你在网页上买的，装应用以前花的，还有旧版没写进日志的鱼饵钱 | spending not seen by the app: the total less what the app wrote down, for example what you bought on the farm page or before you had the app, and the bait that older versions did not write down | 앱이 기록하지 못한 지출: 총지출에서 앱이 기록한 것을 뺀 값으로, 웹페이지에서 직접 샀거나 앱을 쓰기 전에 쓴 것, 옛 버전이 적지 않은 미끼값입니다
 求购押金：挂求购时先押下、还没换成货的钱，撤掉就退回来，所以总账里不算 | deposits for requests: gold that waits for goods. It comes back when a request is withdrawn, so the balance leaves it out | 구매 요청 보증금: 요청을 올릴 때 맡기고 아직 물건으로 바뀌지 않은 돈. 취소하면 돌아오므로 전체 합계에서 뺍니다
 换到货的部分算在“买别人的货”里 | what already became goods is part of "Bought from players" | 이미 물건으로 바뀐 몫은 "다른 플레이어에게 산 물건"에 들어갑니다
 一共 | total | 전체
