@@ -727,6 +727,21 @@ fn explains_the_gold_per_minute_where_it_is_shown() {
 }
 
 #[test]
+fn explains_what_a_dive_brings_where_it_is_shown() {
+    let (farm, _worker) = busy_farm(0, "甲");
+    let state = farm.0.clone();
+    let mut window = Window::new(vec![farm], 1060.0);
+    window.click("矿洞和潜水");
+    let (mut game, catalog) = game();
+    for (level, shown) in [(1, true), (99, false)] {
+        game["me"]["dive"] = json!({"level": level, "left": 2, "daily": 3, "air": 45, "deep": 2, "deep_name": "海草林", "gears": []});
+        lock(&state).menu = crate::menu::sections(&game, &catalog, &wheat());
+        assert_eq!(window.texts().iter().any(|(t, _)| t.contains("一次约捞 123 金币")), shown);
+        assert_eq!(window.texts().iter().any(|(t, _)| t.starts_with("一次约捞多少、装备多赚多少")), shown, "level {level}");
+    }
+}
+
+#[test]
 fn the_app_can_choose_the_crop_itself() {
     let (farm, worker) = busy_farm(0, "甲");
     let state = farm.0.clone();

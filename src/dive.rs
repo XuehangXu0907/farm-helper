@@ -17,6 +17,18 @@ const PICK_TIME: f64 = 0.8; // Seconds to pick something up
 const SPARE_AIR: f64 = 4.0; // Seconds left at the surface, for the time the way up takes the game
 const STING: f64 = 5.0; // Seconds of air a jellyfish or an eel costs
 const STING_RANGE: f64 = 16.0;
+const SPEED: f64 = 48.0; // Pixels a second without fins
+/// Gold that the finds of a dive bring with so many seconds of air, down to the third, fourth, fifth and last zone. From
+/// this module's own way of diving, tried 240 times each on seas that were recorded in the game. Nobody has opened a chest
+/// yet, so its 40 gold are a guess.
+const HAULS: [(f64, [f64; 4]); 6] = [
+    (45.0, [123.0, 197.0, 215.0, 215.0]),
+    (55.0, [137.0, 226.0, 282.0, 293.0]),
+    (66.0, [145.0, 247.0, 335.0, 379.0]),
+    (79.0, [150.0, 260.0, 364.0, 435.0]),
+    (90.0, [150.0, 265.0, 376.0, 455.0]),
+    (104.0, [150.0, 269.0, 387.0, 472.0]),
+];
 
 fn cues() -> String {
     let water = r"
@@ -102,6 +114,41 @@ fn next_find<'a>(water: &Water, things: &'a Value, foes: &Value, deep: i64, pric
         .filter_map(|t| Some((score(t)?, t)))
         .max_by(|(a, _), (b, _)| a.total_cmp(b))
         .map(|(_, thing)| thing)
+}
+
+/// The gold from the finds of one dive with so much more air, speed and so many more zones than the diver has now.
+fn haul_with(dive: &Value, air: f64, speed: f64, zones: i64) -> f64 {
+    let fins = list(&dive["gears"]).find(|g| g["id"] == "fins").and_then(|g| g["val"].as_f64()).unwrap_or(SPEED);
+    // Faster fins do as much as more air.
+    let air = (dive["air"].as_f64().unwrap_or(0.0) + air) * (fins + speed) / SPEED;
+    let zone = (number(&dive["deep"]) + zones - 2).clamp(0, 3) as usize;
+    let air = air.clamp(HAULS[0].0, HAULS[HAULS.len() - 1].0);
+    let pair = HAULS.windows(2).find(|pair| air <= pair[1].0).unwrap_or(&HAULS[..2]);
+    let ((less, low), (more, high)) = (pair[0], pair[1]);
+    low[zone] + (high[zone] - low[zone]) * (air - less) / (more - less)
+}
+
+/// About how much gold the finds of one dive bring, without the pay for its task.
+pub fn haul(dive: &Value) -> f64 {
+    haul_with(dive, 0.0, 0.0, 0)
+}
+
+/// Gold a day that so many more seconds of air add.
+pub fn more_air(dive: &Value, seconds: f64) -> f64 {
+    (haul_with(dive, seconds, 0.0, 0) - haul(dive)) * number(&dive["daily"]) as f64
+}
+
+/// Gold a day that the next step of a piece of gear adds.
+pub fn gear_gain(dive: &Value, gear: &Value) -> f64 {
+    let value = |step: &Value| step["val"].as_f64().unwrap_or(0.0);
+    let step = value(&gear["next"]) - value(gear);
+    let better = match text(&gear["id"]) {
+        "tank" => haul_with(dive, step, 0.0, 0),
+        "fins" => haul_with(dive, 0.0, step, 0),
+        "suit" => haul_with(dive, 0.0, 0.0, step as i64),
+        _ => return 0.0, // The game tells the app where everything is, also in the dark
+    };
+    (better - haul(dive)) * number(&dive["daily"]) as f64
 }
 
 /// Makes one dive. Returns whether the air ran out.
@@ -206,6 +253,33 @@ mod tests {
         let eel = json!([{"kind": "eel", "x": 160.0, "y": 200.0, "range": 60.0}]);
         assert!(meets_foe((160.0, 50.0), (160.0, 300.0), &eel));
         assert!(!meets_foe((160.0, 50.0), (160.0, 150.0), &eel));
+    }
+
+    /// A diver with so many seconds of air who gets down to this zone, with the next step of all gear.
+    fn diver(air: f64, deep: i64) -> Value {
+        let gear = |id: &str, val: i64, next: i64| json!({"id": id, "val": val, "next": {"val": next}});
+        json!({"air": air, "daily": 3, "deep": deep, "gears": [gear("tank", 45, 55), gear("fins", 48, 56), gear("lamp", 46, 72), gear("suit", deep, deep + 1)]})
+    }
+
+    #[test]
+    fn knows_what_better_gear_adds_in_a_day() {
+        let gain = |air: f64, deep: i64, id: &str| {
+            let dive = diver(air, deep);
+            let gear = list(&dive["gears"]).find(|g| g["id"] == id).unwrap();
+            gear_gain(&dive, gear).round()
+        };
+        assert_eq!(haul(&diver(45.0, 2)), 123.0);
+        assert_eq!(haul(&diver(50.0, 2)), 130.0, "halfway between 45 and 55 seconds");
+        assert_eq!((gain(45.0, 2, "suit"), gain(45.0, 2, "tank")), (222.0, 42.0));
+        assert_eq!(gain(45.0, 2, "fins"), 32.0, "a sixth faster is like 7.5 seconds more");
+        assert_eq!((gain(90.0, 2, "suit"), gain(90.0, 2, "tank"), gain(90.0, 2, "fins")), (345.0, 0.0, 0.0), "the air lasts for everything there");
+        assert!(gain(90.0, 4, "tank") > 20.0, "but not further down");
+        assert_eq!(gain(45.0, 3, "lamp"), 0.0, "the app sees in the dark");
+        let mut fast = diver(45.0, 2);
+        fast["gears"][1]["val"] = json!(56);
+        assert_eq!(haul(&fast), haul(&diver(52.5, 2)));
+        assert_eq!(more_air(&diver(45.0, 3), 2.0).round(), 17.0);
+        assert_eq!(more_air(&json!({}), 2.0), 0.0);
     }
 
     /// Plays against a local copy of the farm page. Needs the test server.

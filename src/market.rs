@@ -1,9 +1,12 @@
 //! Decides what to buy from other players, what to ask them for, and what to offer them.
 
 use crate::bot::{Config, UPGRADE_RESERVE};
+use crate::dive;
 use crate::eta::{self, Served, Time};
 use crate::menu::{act, is_true, item_info, list, needs, number, text, Request};
-use crate::plan::{hoarded, making, may_sell, needed, pick_parts, recipe, reserved, stock_of, Chance, Outlook, BREAD, SELL_VALUE};
+use crate::plan::{
+    diving_gear, hoarded, making, may_sell, needed, pick_parts, recipe, reserved, stock_of, Chance, Outlook, BREAD, QUICK_DAYS, SELL_VALUE,
+};
 use crate::worth::Worth;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -31,6 +34,18 @@ struct Offer<'a> {
     count: i64,
     bought: i64,
     source: &'a Value,
+}
+
+/// What goods are bought for: an order, or better diving gear.
+struct Goal<'a> {
+    items: &'a Value,
+    pays: i64,
+    /// The action that hands an order over, and its slot.
+    order: Option<(&'static str, i64)>,
+    /// How much of the daily limit it takes.
+    value: i64,
+    /// What it costs besides its parts.
+    price: i64,
 }
 
 #[derive(Default)]
@@ -75,8 +90,8 @@ fn buy(offers: &mut [Offer], item: &str, mut count: i64, highest: i64, budget: &
     count
 }
 
-/// Buys what the open orders miss, and asks other players for the rest.
-/// Only orders pay enough for that, so nothing is bought to be sold in the shop.
+/// Buys what the open orders and better diving gear miss, and asks other players for the rest.
+/// Nothing else pays enough for that, so nothing is bought to be sold in the shop.
 pub fn trade<'a>(game: &'a Value, catalog: &'a Value, config: &Config, outlook: &Outlook<'a>, swapped: impl Fn(i64) -> bool) -> Trade<'a> {
     let (me, mut trade) = (&game["me"], Trade::default());
     if !config.market {
@@ -104,8 +119,17 @@ pub fn trade<'a>(game: &'a Value, catalog: &'a Value, config: &Config, outlook: 
     let delivered = |order: &Value| outlook.deliveries.iter().any(|d| d.body["id"] == order["id"]);
     let daily = list(&me["daily"]).filter(|o| !is_true(&o["done"])).map(|o| (o, "deliver_daily"));
     let normal = list(&me["orders"]).filter(|o| is_true(&o["ready"])).map(|o| (o, "deliver"));
-    let mut open: Vec<(&Value, &str)> = daily.chain(normal).filter(|(o, _)| !delivered(o)).collect();
+    let mut open: Vec<(&Value, &'static str)> = daily.chain(normal).filter(|(o, _)| !delivered(o)).collect();
     open.sort_by_key(|(order, action)| eta::position(&outlook.served, action, number(&order["slot"])));
+    let worth = Worth::new(me, catalog, config);
+    let orders = open.into_iter().map(|(o, action)| {
+        Goal { items: &o["items"], pays: number(&o["gold"]), order: Some((action, number(&o["slot"]))), value: number(&o["value"]), price: 0 }
+    });
+    // The gear comes last. What it brings in ten days counts like the pay of an order.
+    let gear = diving_gear(me, catalog, &worth, config).into_iter().map(|g| {
+        let pays = (dive::gear_gain(&me["dive"], g) * QUICK_DAYS) as i64;
+        Goal { items: &g["next"]["needs"], pays, order: None, value: 0, price: number(&g["next"]["price"]) }
+    });
     let day = game["day_end"].as_f64().unwrap_or(f64::INFINITY) - game["now"].as_f64().unwrap_or(0.0);
     let today = |s: &Served| !s.tomorrow && (s.time == Time::Now || matches!(s.time, Time::In(seconds) if seconds < day));
     // Whether the game would take one more order today, after all those that the farm can make.
@@ -113,23 +137,25 @@ pub fn trade<'a>(game: &'a Value, catalog: &'a Value, config: &Config, outlook: 
     let taken: f64 = made.map(|s| s.share).sum();
     let room = me["day_value_left"].as_f64().is_none_or(|left| left > taken);
 
-    let worth = Worth::new(me, catalog, config);
     let mut gold = number(&game["gold"]) - UPGRADE_RESERVE;
     // What to ask for: the item, how many, and the price of each. Without a price it does not pay off.
     let mut wanted: Vec<(&str, i64, Option<i64>)> = Vec::new();
     // What the farm itself has to make for the orders before.
     let mut ahead: HashMap<&str, i64> = HashMap::new();
-    for (order, action) in open {
-        let slot = number(&order["slot"]);
-        let unwanted = action == "deliver" && swapped(slot);
-        // Nothing is in a hurry for an order that the game takes tomorrow at the earliest.
-        let in_time = action != "deliver" || room || eta::find(&outlook.served, action, slot).is_some_and(today);
+    for goal in orders.chain(gear) {
+        let slot = goal.order.filter(|(action, _)| *action == "deliver").map(|(_, slot)| slot);
+        let unwanted = slot.is_some_and(&swapped);
+        // Nothing is in a hurry for an order that the game takes tomorrow at the earliest, or for tomorrow's dives.
+        let in_time = match goal.order {
+            Some((action, slot)) => action != "deliver" || room || eta::find(&outlook.served, action, slot).is_some_and(today),
+            None => number(&me["dive"]["left"]) > 0,
+        };
         let spare = if in_time { 0.0 } else { day };
         let before = (stock.clone(), offers.clone(), ahead.clone());
-        let most = (number(&order["gold"]) / MOST_OF_ORDER).min(gold).max(0);
+        let most = (goal.pays / MOST_OF_ORDER).min(gold - goal.price).max(0);
         let (mut budget, mut missing, mut complete) = (most, Vec::new(), true);
         let mut own = 0.0; // What the goods from the barn would bring in the shop
-        for (item, count) in needs(&order["items"]) {
+        for (item, count) in needs(goal.items) {
             let mut lack = |item: &'a str, count: i64| {
                 let mut left = take(&mut stock, item, count);
                 own += (count - left) as f64 * worth.price(item);
@@ -154,13 +180,13 @@ pub fn trade<'a>(game: &'a Value, catalog: &'a Value, config: &Config, outlook: 
                 missing.push((item, left));
             }
         }
-        let gain = (number(&order["gold"]) - (most - budget)) as f64 - own;
-        if unwanted && !(room && complete && gain >= eta::SHARE_WORTH * number(&order["value"]) as f64) {
+        let gain = (goal.pays - (most - budget)) as f64 - own;
+        if unwanted && !(room && complete && gain >= eta::SHARE_WORTH * goal.value as f64) {
             (stock, offers, ahead) = before;
             continue; // It is swapped for another one
         }
         if unwanted {
-            trade.completed.push(slot);
+            trade.completed.extend(slot);
         }
         missing.sort_by_key(|(item, _)| -base(catalog, item));
         for (item, count) in missing {
@@ -539,6 +565,36 @@ mod tests {
         let mut melting = game(50_000, 50, ore);
         melting["me"]["workshop"]["slots"] = json!([{"recipe": "bar", "ready_at": HOUR}]);
         assert!(sent(&melting, on).is_empty(), "the last bar is in the machine");
+    }
+
+    #[test]
+    fn gets_the_parts_of_better_diving_gear_from_others() {
+        let on = |c: &mut Config| (c.market, c.dive, c.upgrade) = (true, true, true);
+        let game = |gold: i64, barn: Value, market: Vec<Value>| {
+            let mut game = farm(gold, json!({}), 0, market);
+            (game["me"]["orders"], game["me"]["barn"]) = (json!([]), barn);
+            game["me"]["dive"] = json!({"air": 90, "daily": 3, "deep": 2, "gears": [
+                {"id": "suit", "name": "潜水服", "val": 2, "next": {"val": 3, "price": 335, "level": 8, "needs": {"conch": 6, "bar": 4}}},
+                {"id": "lamp", "name": "头灯", "val": 46, "next": {"val": 72, "price": 265, "level": 8, "needs": {"wool": 12}}}]});
+            game
+        };
+        let bars = |price: i64| vec![offer("a", "bar", 9, price)];
+        let some = json!({"conch": 6});
+        assert_eq!(sent(&game(50_000, some.clone(), bars(73)), on), ["/buy {count:4,pid:a,slot:3}"]);
+        assert_eq!(sent(&game(50_000, some.clone(), bars(95)), on), ["/act {action:want_post,count:4,item:gem,price:48}"], "that is too dear, so it asks for the ore");
+        assert!(sent(&game(20_400, some.clone(), bars(73)), on).is_empty(), "the suit has to be paid too");
+        assert!(sent(&game(50_000, some.clone(), bars(73)), |c| (c.market, c.dive) = (true, true)).is_empty(), "only when it buys the gear itself");
+        assert!(sent(&game(50_000, json!({"conch": 6, "gem": 4}), vec![]), on).is_empty(), "the farm can make them");
+        assert_eq!(sent(&game(50_000, json!({"conch": 6, "bar": 4}), bars(73)), on), ["/act {action:dive_gear,gear:suit}"]);
+        // The sheep gives wool in five hours.
+        let wool = |dives: i64, day_end: i64| {
+            let mut game = game(50_000, json!({}), vec![offer("a", "wool", 9, 50)]);
+            (game["me"]["dive"]["left"], game["day_end"]) = (json!(dives), json!(day_end * HOUR));
+            game["me"]["dive"]["gears"][0]["next"]["needs"] = json!({"wool": 1});
+            sent(&game, on)
+        };
+        assert!(wool(0, 10).is_empty(), "soon enough for tomorrow's dives");
+        assert_eq!((wool(0, 1).len(), wool(2, 10).len()), (1, 1), "too late for them, or for those of today");
     }
 
     #[test]

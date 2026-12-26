@@ -471,6 +471,7 @@ fn explanation(title: &str, shared: &Shared) -> Option<String> {
         ),
         menu::CROPS => "算上季节、加成、浇水和施肥，扣掉种子和肥料钱。差不到一成时，自动会种快的那种：地空得快，好接订单。".into(),
         "牧场" => "每分钟的金币按季节、性格和好感算，扣掉饲料。买来的按四季平均，再扣掉买价。".into(),
+        "潜水" => "一次约捞多少、装备多赚多少，是让应用在录下来的真实海底上潜几百次算出来的，任务奖金不算在内。".into(),
         "配方" => "成品的价减去原料的成本，再除以要的分钟数。仓库里有的原料按能卖的价算；缺的要先种、先做，成本和时间也算进去。价低的日子不卖，所以至少按平时的价算。".into(),
         _ => return None,
     })
@@ -742,7 +743,8 @@ impl FarmView {
             let unfold = autos.is_empty() && title != "商店";
             pressed = part_rows(ui, title, &rows, unfold, &busy, &mut self.confirm);
         }
-        if let Some(how) = explanation(title, shared).filter(|_| rows.iter().any(|row| row.detail.contains("每分钟"))) {
+        let explained = if title == "潜水" { "一次约捞" } else { "每分钟" };
+        if let Some(how) = explanation(title, shared).filter(|_| rows.iter().any(|row| row.detail.contains(explained))) {
             ui.add_space(4.0);
             note(ui, &how);
         }

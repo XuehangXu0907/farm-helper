@@ -2,6 +2,7 @@
 
 use crate::bot::{Config, AUTO_CROP, MAX_UPGRADE_COST, UPGRADE_RESERVE};
 use crate::club;
+use crate::dive;
 use crate::eta::{self, Served, Time};
 use crate::friends;
 use crate::market;
@@ -15,16 +16,16 @@ const ORDER_GOODS: i64 = 2; // The same for goods from the machines
 const KEEP_FINDS: i64 = 20; // Ore and finds that tools, goods or the museum need. Orders never ask for any
 pub const SELL_VALUE: i64 = 10; // Sell only when the spare ones bring this much gold
 pub const MAX_PLANT_COST: i64 = 500; // Never spend more gold than this on one planting
-/// About how much gold a day one more level brings: two seconds of air on each dive, three energy whenever the bar
-/// was full, and one cast.
-const GYM_GAINS: [(&str, f64); 3] = [("lung", 17.0), ("stam", 10.0), ("arm", 3.0)];
+/// About how much gold a day one more level brings: three energy whenever the bar was full, and one cast.
+const GYM_GAINS: [(&str, f64); 2] = [("stam", 10.0), ("arm", 3.0)];
+const LUNG: f64 = 2.0; // Seconds of air that one more level of the lungs brings
 pub const SAME_KIND: usize = 2; // Orders ask for all kinds of products, so not every pen gets the same animal
 const SWAP_GAIN: f64 = 25.0; // Gold a day that a new animal must bring more. It starts without any love, which costs some of it
 const SWAP_DAYS: f64 = 4.0; // And how soon it must have earned its price
 const LUCK: f64 = 0.1; // A guess: how often a young animal has a star more than its parents
 const MAX_ANIMAL_COST: i64 = 1000; // For one animal or pen. Dearer ones take over a week to pay off.
 const MAX_PICK_COST: i64 = 5000;
-const QUICK_DAYS: f64 = 10.0; // A perk that takes longer to pay off waits for everything that pays off sooner
+pub const QUICK_DAYS: f64 = 10.0; // A perk that takes longer to pay off waits for everything that pays off sooner
 const SLOWEST_DAYS: f64 = 90.0; // And one that takes longer than this is not bought at all
 const LONG_TERM_LEVEL: i64 = 9; // From here on, nothing else is left that does
 const LONG_TERM_PENS: usize = 6;
@@ -246,7 +247,10 @@ fn take_donations(me: &mut Value) {
 
 /// The gym lesson that pays for itself soonest, with its price.
 fn training(me: &Value) -> Option<(i64, Request)> {
-    let gain = |stat: &Value| GYM_GAINS.iter().find(|(id, _)| stat["id"] == *id).map_or(0.0, |(_, gold)| *gold);
+    let gain = |stat: &Value| match text(&stat["id"]) {
+        "lung" => dive::more_air(&me["dive"], LUNG),
+        other => GYM_GAINS.iter().find(|(id, _)| other == *id).map_or(0.0, |(_, gold)| *gold),
+    };
     let days = |stat: &Value| number(&stat["price"]) as f64 / gain(stat);
     let open = |s: &&Value| gain(s) > 0.0 && number(&s["level"]) < number(&s["max"]) && number(&s["need"]) <= number(&me["level"]);
     let stat = list(&me["gym"]["stats"]).filter(open).min_by(|a, b| days(a).total_cmp(&days(b)))?;
@@ -293,26 +297,24 @@ pub fn automatic(game: &Value, catalog: &Value, config: &Config) -> Vec<Request>
         fine
     };
     if config.upgrade {
-        for (price, name, action) in tools(me, config) {
+        for (price, name, action) in tools(me, catalog, config) {
             if pay(price) {
                 todo.push(act(name, json!({"action": action})));
             }
         }
     }
-    if config.upgrade && config.dive {
-        // More air pays off soonest, so the shells and kelp are kept for it.
-        let tank = list(&me["dive"]["gears"]).find(|g| g["id"] == "tank").map(|g| &g["next"]);
-        if let Some(tank) = tank.filter(|t| t.is_object() && number(&t["level"]) <= number(&me["level"])) {
-            let keep = reserved(me, catalog, &outlook);
-            let ready = |(item, count): (&String, i64)| stock_of(&outlook.stock, item) - stock_of(&keep, item) >= count;
-            if needs(&tank["needs"]).all(ready) && pay(number(&tank["price"])) {
-                for (item, count) in needs(&tank["needs"]) {
-                    *outlook.stock.entry(item).or_default() -= count;
-                }
-                todo.push(act("升级氧气瓶", json!({"action": "dive_gear", "gear": "tank"})));
-            } else {
-                outlook.wanted.extend(needs(&tank["needs"]).map(|(item, count)| Want { item, count, deadline: None }));
+    for gear in diving_gear(me, catalog, &Worth::new(me, catalog, config), config) {
+        let next = &gear["next"];
+        let keep = reserved(me, catalog, &outlook);
+        let ready = |(item, count): (&String, i64)| stock_of(&outlook.stock, item) - stock_of(&keep, item) >= count;
+        if needs(&next["needs"]).all(ready) && pay(number(&next["price"])) {
+            for (item, count) in needs(&next["needs"]) {
+                *outlook.stock.entry(item).or_default() -= count;
             }
+            todo.push(better_gear(gear));
+        } else {
+            // Its parts are kept, and the machines make those that are missing.
+            outlook.wanted.extend(needs(&next["needs"]).map(|(item, count)| Want { item, count, deadline: None }));
         }
     }
     if config.heroes {
@@ -367,8 +369,8 @@ pub fn automatic(game: &Value, catalog: &Value, config: &Config) -> Vec<Request>
     todo
 }
 
-/// The next machine and fishing rod that the player's level allows, with their prices.
-fn tools(me: &Value, config: &Config) -> Vec<(i64, &'static str, &'static str)> {
+/// The workshop or its next machine, and the next fishing rod, as far as the player's level allows them, with their prices.
+fn tools(me: &Value, catalog: &Value, config: &Config) -> Vec<(i64, &'static str, &'static str)> {
     let mut found = Vec::new();
     let mut add = |part: &Value, name, action| {
         let price = number(&part["price"]);
@@ -376,7 +378,9 @@ fn tools(me: &Value, config: &Config) -> Vec<(i64, &'static str, &'static str)> 
             found.push((price, name, action));
         }
     };
-    if config.make_goods {
+    if config.make_goods && me.get("workshop").is_some_and(Value::is_null) {
+        add(&catalog["workshop"], "盖加工坊", "buy_workshop");
+    } else if config.make_goods {
         add(&me["workshop"]["next_slot"], "加机器", "buy_bench");
     }
     if config.fish {
@@ -385,19 +389,47 @@ fn tools(me: &Value, config: &Config) -> Vec<(i64, &'static str, &'static str)> 
     found
 }
 
+/// How many days a perk or diving gear may take to pay for itself. The slow ones wait until nothing else is left that pays off
+/// sooner.
+fn patience(me: &Value, catalog: &Value, config: &Config) -> f64 {
+    let something_sooner = number(&me["level"]) < LONG_TERM_LEVEL
+        || !tools(me, catalog, config).is_empty()
+        || config.mine && number(&me["mine"]["pick"]) < 2
+        || config.buy_animals && list(&me["pens"]).count() < LONG_TERM_PENS;
+    if something_sooner { QUICK_DAYS } else { SLOWEST_DAYS }
+}
+
 /// The perk that pays for itself soonest, with its price.
 pub fn next_perk<'a>(me: &'a Value, catalog: &Value, config: &Config) -> Option<(i64, &'a str)> {
     let worth = Worth::new(me, catalog, config);
     let days = |perk: &Value| number(&perk["price"]) as f64 / worth.perk(perk);
     let open = list(&me["perks"]).filter(|p| number(&p["level"]) < number(&me["perk_cap"]) && worth.perk(p) > 0.0);
     let best = open.min_by(|a, b| days(a).total_cmp(&days(b)))?;
-    let something_sooner = || {
-        number(&me["level"]) < LONG_TERM_LEVEL
-            || !tools(me, config).is_empty()
-            || config.mine && number(&me["mine"]["pick"]) < 2
-            || config.buy_animals && list(&me["pens"]).count() < LONG_TERM_PENS
-    };
-    (days(best) <= QUICK_DAYS || days(best) <= SLOWEST_DAYS && !something_sooner()).then(|| (number(&best["price"]), text(&best["id"])))
+    (days(best) <= patience(me, catalog, config)).then(|| (number(&best["price"]), text(&best["id"])))
+}
+
+/// After how many days the next step of a piece of diving gear has paid for itself and its parts.
+pub fn gear_days(me: &Value, gear: &Value, worth: &Worth) -> f64 {
+    let parts: f64 = needs(&gear["next"]["needs"]).map(|(item, count)| worth.price(item) * count as f64).sum();
+    (number(&gear["next"]["price"]) as f64 + parts) / dive::gear_gain(&me["dive"], gear)
+}
+
+/// The diving gear whose next step is worth its price. What pays for itself soonest comes first.
+pub fn diving_gear<'a>(me: &'a Value, catalog: &Value, worth: &Worth, config: &Config) -> Vec<&'a Value> {
+    if !(config.upgrade && config.dive) {
+        return Vec::new();
+    }
+    let patience = patience(me, catalog, config);
+    let open = |g: &&Value| g["next"].is_object() && number(&g["next"]["level"]) <= number(&me["level"]);
+    let days = |gear: &Value| gear_days(me, gear, worth);
+    let mut gear: Vec<&Value> = list(&me["dive"]["gears"]).filter(open).filter(|g| days(g) <= patience).collect();
+    gear.sort_by(|a, b| days(a).total_cmp(&days(b)));
+    gear
+}
+
+/// Buys the next step of a piece of diving gear.
+pub fn better_gear(gear: &Value) -> Request {
+    act(format!("升级{}", text(&gear["name"])), json!({"action": "dive_gear", "gear": gear["id"]}))
 }
 
 /// Unlocks as many heroes as possible, because each one adds the same bonus. Universal shards are kept for that.
@@ -1311,6 +1343,25 @@ mod tests {
     }
 
     #[test]
+    fn builds_the_workshop_when_there_is_none() {
+        let on = config(|c| (c.upgrade, c.make_goods) = (true, true));
+        let built = |gold: i64, level: i64, me: Value, config: &Config| {
+            let mut catalog = catalog();
+            catalog["workshop"] = json!({"price": 265, "level": level});
+            let todo = automatic(&game(gold, me), &catalog, config);
+            todo.iter().map(|r| format!("{} {}", r.name, r.body)).collect::<Vec<_>>()
+        };
+        let none = || json!({"workshop": null});
+        assert_eq!(built(20_265, 5, none(), &on), [r#"盖加工坊 {"action":"buy_workshop"}"#]);
+        assert!(built(20_264, 5, none(), &on).is_empty(), "it would go below the reserve");
+        assert!(built(90_000, 6, none(), &on).is_empty(), "the player's level is too low");
+        assert!(built(90_000, 5, json!({}), &on).is_empty(), "the game has to say so");
+        assert!(built(90_000, 5, json!({"workshop": {"slots": [], "next_slot": null}}), &on).is_empty());
+        assert!(built(90_000, 5, none(), &config(|c| c.upgrade = true)).is_empty(), "nobody uses the machines");
+        assert!(built(90_000, 5, none(), &config(|c| c.make_goods = true)).is_empty());
+    }
+
+    #[test]
     fn trains_owned_pets_up_to_the_cap() {
         let pet = |id: &str, level: i64, train: Value| json!({"id": id, "level": level, "train": train});
         let me = json!({"pet_cap": 3, "pets": [pet("cat", 2, json!(120)), pet("corgi", 3, json!(300)),
@@ -1823,12 +1874,15 @@ mod tests {
     fn trains_what_pays_off_soonest_once_nothing_else_is_to_do() {
         let on = config(|c| (c.gym, c.gather) = (true, true));
         let stat = |id: &str, level: i64, price: i64, need: i64| json!({"id": id, "level": level, "max": 20, "price": price, "need": need});
-        let me = |stats: Value| json!({"barn": {}, "gym": {"stats": stats}});
+        let me = |stats: Value| json!({"barn": {}, "gym": {"stats": stats}, "dive": {"air": 45, "deep": 3, "daily": 3}});
         let act = |gold: i64, me: Value| -> Vec<String> {
             automatic(&game(gold, me), &catalog(), &on).iter().map(|r| text(&r.body["stat"]).to_owned()).collect()
         };
         let new = json!([stat("arm", 0, 300, 5), stat("stam", 0, 300, 5), stat("lung", 0, 300, 5)]);
         assert_eq!(act(90_000, me(new.clone())), ["lung"]);
+        let shallow = |air: i64| json!({"barn": {}, "gym": {"stats": new.clone()}, "dive": {"air": air, "deep": 2, "daily": 3}});
+        assert_eq!((act(90_000, shallow(45)), act(90_000, shallow(90))), (vec!["stam".to_owned()], vec!["stam".to_owned()]), "more air helps less where there is less to find");
+        assert!(act(90_000, json!({"barn": {}, "gym": {"stats": [stat("lung", 0, 300, 5)]}, "dive": {"air": 90, "deep": 2, "daily": 3}})).is_empty(), "or not at all");
         assert_eq!(act(90_000, me(json!([stat("arm", 0, 300, 5), stat("stam", 0, 300, 5), stat("lung", 3, 900, 5)]))), ["stam"]);
         assert_eq!(act(90_000, me(json!([stat("arm", 0, 300, 5), stat("stam", 0, 300, 6), stat("lung", 20, 0, 5)]))), ["arm"], "one is full, one needs a higher level");
         assert_eq!(act(20_300, me(new.clone())), ["lung"]);
@@ -2290,17 +2344,44 @@ mod tests {
         assert_eq!(next_hero(&free, &named).unwrap().name, "解锁英雄（德莱厄斯）");
     }
 
+    /// Somebody with these goods who dives with this much air. The next step of all gear costs 200 gold and these parts.
+    fn diver(air: f64, barn: Value, needs: Value) -> Value {
+        let gear = |id: &str, val: i64, next: i64| json!({"id": id, "name": id, "val": val, "next": {"val": next, "price": 200, "level": 5, "needs": needs}});
+        let gears = [gear("lamp", 46, 72), gear("tank", 45, 55), gear("fins", 48, 56), gear("suit", 2, 3)];
+        json!({"barn": barn, "dive": {"air": air, "daily": 3, "deep": 2, "gears": gears}})
+    }
+
     #[test]
-    fn buys_a_bigger_air_tank_and_keeps_the_shells_for_it() {
+    fn buys_the_diving_gear_that_pays_for_itself_soonest() {
         let on = config(|c| (c.upgrade, c.dive, c.sell_spare) = (true, true, true));
-        let me = |shells: i64| json!({"barn": {"stone": 0, "egg": shells}, "dive": {"gears": [
-            {"id": "tank", "next": {"price": 200, "level": 5, "needs": {"egg": 10}}},
-            {"id": "suit", "next": {"price": 200, "level": 5, "needs": {"egg": 1}}}]}});
-        assert_eq!(sent(&game(20_200, me(10)), &on), ["dive_gear tank"]);
-        assert!(sent(&game(20_199, me(10)), &on).is_empty(), "it would go below the reserve");
-        assert!(sent(&game(20_200, me(9)), &on).is_empty());
-        assert_eq!(sent(&game(0, me(45)), &on), ["sell egg x31"], "four stay for orders, and 10 for the tank");
-        assert!(sent(&game(90_000, me(10)), &config(|c| c.dive = true)).is_empty());
+        let me = |air: f64, eggs: i64| diver(air, json!({"egg": eggs}), json!({"egg": 10}));
+        // Ten eggs are worth another 100 gold.
+        assert_eq!(sent(&game(90_000, me(45.0, 30)), &on), ["dive_gear suit", "dive_gear tank", "dive_gear fins"], "a lamp is of no use");
+        assert_eq!(sent(&game(90_000, me(45.0, 20)), &on), ["dive_gear suit", "dive_gear tank"]);
+        assert_eq!(sent(&game(90_000, me(90.0, 10)), &on), ["dive_gear suit"]);
+        assert_eq!(sent(&game(90_000, me(90.0, 45)), &on), ["dive_gear suit", "sell egg x31"], "the air lasts long enough, and four stay for orders");
+        assert_eq!(sent(&game(20_200, me(90.0, 10)), &on), ["dive_gear suit"]);
+        assert!(sent(&game(20_199, me(90.0, 10)), &on).is_empty(), "it would go below the reserve");
+        assert_eq!(sent(&game(0, me(90.0, 45)), &on), ["sell egg x31"], "ten are kept for the suit");
+        assert!(sent(&game(90_000, me(90.0, 9)), &on).is_empty());
+        let mut later = me(90.0, 10);
+        later["dive"]["gears"][3]["next"]["level"] = json!(6);
+        assert_eq!(sent(&game(90_000, later), &on), ["sell egg x6"], "the player's level is too low");
+        assert!(sent(&game(90_000, me(90.0, 10)), &config(|c| c.dive = true)).is_empty());
+        assert!(sent(&game(90_000, me(90.0, 10)), &config(|c| c.upgrade = true)).is_empty());
+    }
+
+    #[test]
+    fn makes_the_bars_for_better_diving_gear() {
+        let on = config(|c| (c.upgrade, c.dive, c.make_goods, c.sell_spare) = (true, true, true, true));
+        let needs = json!({"copper_bar": 4});
+        let mut me = diver(90.0, json!({"copper_ore": 20, "coal": 4, "wheat": 60}), needs.clone());
+        me["workshop"] = json!({"slots": [null, null, null, null, null]});
+        assert_eq!(sent(&game(90_000, me.clone()), &on)[0], "craft copper_bar x4");
+        me["workshop"]["slots"] = json!([{"recipe": "copper_bar", "ready_at": 9000}, {"recipe": "copper_bar", "ready_at": 9000}, null, null, null]);
+        assert_eq!(sent(&game(90_000, me.clone()), &on)[0], "craft copper_bar x2", "two are on their way");
+        me["barn"] = json!({"copper_bar": 4});
+        assert_eq!(sent(&game(90_000, me), &on)[0], "dive_gear suit");
     }
 
     #[test]

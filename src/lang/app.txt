@@ -39,7 +39,7 @@
 交公会订单 | deliver guild orders | 길드 주문 납품
 凑够领奖的份数才一次交齐，没凑够前留着不卖 | all at once when there is enough for the reward. Until then the goods are kept | 보상받을 만큼 모이면 한 번에 납품. 그 전에는 팔지 않고 보관
 买订单缺的货 | buy what orders lack | 주문에 모자란 물건 구매
-先买摊上的，再挂求购，金币留 2 万 | from stalls first, then by buy request. Always keeps 20,000 gold | 노점에서 먼저 사고, 그다음 구매 요청. 골드 20,000은 남김
+先买摊上的，再挂求购，金币留 2 万。镐子和潜水装备缺的料也买 | from stalls first, then by buy request. Always keeps 20,000 gold. Also parts for the pickaxe and the diving gear | 노점에서 먼저 사고, 그다음 구매 요청. 골드 20,000은 남김. 곡괭이와 잠수 장비에 모자란 재료도 구매
 卖给求购的人 | sell to buy requests | 구매 요청에 판매
 扣掉手续费，比自己用和卖商店都不亏才卖，给订单囤的和今天下矿要的先留着。出价高的，机器专门为它做 | only when it brings no less, after the fee, than the shop or your own use. What orders and today's mining need is kept. When somebody pays well, the machines make it for them | 수수료를 빼고도 직접 쓰거나 상점에 팔 때보다 손해가 아닐 때만. 주문과 오늘 광산에 필요한 것은 남김. 값을 잘 쳐주면 기계가 일부러 만듦
 摆摊 | sell at the stall | 노점 판매
@@ -78,7 +78,7 @@
 捐给博物馆 | donate to the museum | 박물관에 기증
 缺的先捐一个，捐了拿不回来 | one of everything that is missing there. You cannot take it back | 없는 것을 하나씩 먼저 기증. 돌려받을 수 없음
 买升级 | buy upgrades | 업그레이드 구매
-机器、鱼竿和氧气瓶够条件就买。加成挑回本最快的升，要 10 天以上的等 9 级、6 个栏位以后，90 天还回不了本的不升。渔获算不出能赚多少，也不升 | machines, rods and oxygen tanks as soon as possible. Of the talents, the one that pays back soonest: more than 10 days waits for level 9 and 6 pens, more than 90 days is left out. Good catch is left out too, because nobody can tell what it earns | 기계, 낚싯대, 산소통은 조건이 되면 바로 구매. 특성은 본전을 가장 빨리 찾는 것부터: 10일 넘게 걸리면 레벨 9와 우리 6칸 이후에, 90일이 넘으면 제외. 어획은 얼마를 버는지 셀 수 없어 제외
+加工坊、机器和鱼竿够条件就买。加成和潜水装备先升回本快的，要 10 天以上的等 9 级、6 个栏位以后，90 天还回不了本的不升。渔获算不出能赚多少，也不升 | the workshop, machines and rods as soon as possible. Of the talents and the diving gear, what pays back soonest: more than 10 days waits for level 9 and 6 pens, more than 90 days is left out. Good catch is left out too, because nobody can tell what it earns | 가공소, 기계, 낚싯대는 조건이 되면 바로 구매. 특성과 잠수 장비는 본전을 빨리 찾는 것부터: 10일 넘게 걸리면 레벨 9와 우리 6칸 이후에, 90일이 넘으면 제외. 어획은 얼마를 버는지 셀 수 없어 제외
 解锁英雄 | unlock heroes | 영웅 잠금 해제
 碎片够了就解锁，按加成挑，选了不能退 | as soon as there are enough shards, picked by their bonus. This cannot be undone | 조각이 모이면 바로, 보너스를 보고 고름. 되돌릴 수 없음
 去健身房 | train at the gym | 체육관 훈련
@@ -477,7 +477,10 @@
 今天还有 {#} 次 | {} left today | 오늘 {}번 남음
 氧气 {#} 秒 | {} s of oxygen | 산소 {}초
 最深能到{} | deepest place: {} | {}까지 갈 수 있음
-升级氧气瓶 | upgrade oxygen tank | 산소통 강화
+升级{} | upgrade {} | {} 강화
+一次约捞 {#} 金币 | about {} gold a dive | 한 번에 약 {}골드
+升了也不会多赚 | the next level would not bring more | 올려도 더 벌지 못함
+一次约捞多少、装备多赚多少，是让应用在录下来的真实海底上潜几百次算出来的，任务奖金不算在内 | the gold a dive brings, and what better gear adds, come from letting the app dive hundreds of times in seas recorded from the real game. The pay for tasks is not included | 한 번에 얼마를 버는지, 장비가 얼마를 더하는지는 실제 게임에서 기록한 바다에서 앱이 수백 번 잠수해 본 결과입니다. 임무 보상은 빠져 있습니다
 
 # Fishing
 现在放进仓库 | goes into the barn now | 지금은 창고에 넣음

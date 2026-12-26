@@ -5,10 +5,11 @@
 use crate::autos::Auto;
 use crate::bot::{Config, Crop};
 use crate::club;
+use crate::dive;
 use crate::eta::{self, Served, Time};
 use crate::friends;
 use crate::market;
-use crate::plan::{outlook, pairs, SAME_KIND};
+use crate::plan::{self, outlook, pairs, SAME_KIND};
 use crate::thefts;
 use crate::worth::{Step, Worth, DAY, GAP};
 use serde_json::{json, Value};
@@ -889,8 +890,8 @@ impl Lister<'_> {
             return vec![row("潜水屋", "", vec![cannot(format!("{} 级解锁", number(&dive["level"])))])];
         }
         let detail = format!(
-            "今天还有 {} 次，氧气 {} 秒，最深能到{}",
-            number(&dive["left"]), number(&dive["air"]), text(&dive["deep_name"])
+            "今天还有 {} 次，氧气 {} 秒，最深能到{}，一次约捞 {}",
+            number(&dive["left"]), number(&dive["air"]), text(&dive["deep_name"]), gold(dive::haul(dive).round() as i64)
         );
         let mut rows = vec![row("下水", detail, vec![])];
         for gear in list(&dive["gears"]) {
@@ -898,10 +899,15 @@ impl Lister<'_> {
             if !next.is_object() {
                 continue;
             }
-            let request = act(text(&gear["name"]), json!({"action": "dive_gear", "gear": gear["id"]}));
-            let choice = self.buy("", number(&next["price"]), number(&next["level"]), request);
+            let choice = self.buy("", number(&next["price"]), number(&next["level"]), plan::better_gear(gear));
             let choice = when(choice.request.is_none() || self.enough(&next["needs"]), choice);
-            let detail = format!("现在 {} 级，升级要 {}", number(&gear["lv"]), self.needs_text(&next["needs"]));
+            let more = dive::gear_gain(dive, gear);
+            let adds = if more >= 1.0 {
+                format!("每天约多赚 {}，{:.0} 天回本", gold(more.round() as i64), plan::gear_days(self.me, gear, &self.worth).ceil())
+            } else {
+                "升了也不会多赚".into()
+            };
+            let detail = format!("现在 {} 级，升级要 {}\n{adds}", number(&gear["lv"]), self.needs_text(&next["needs"]));
             rows.push(row(text(&gear["name"]), detail, vec![choice]));
         }
         rows
@@ -1580,6 +1586,20 @@ mod tests {
         // A tenth more of two wheat on each of five plots, every 8.75 minutes.
         assert_eq!(detail("升级", "丰收"), "2 级，收成更多，每天约多赚 165 金币，1 天回本");
         assert_eq!(detail("升级", "渔获"), "2 级，鱼更贵");
+    }
+
+    #[test]
+    fn tells_what_better_diving_gear_adds() {
+        let gear = |id: &str, name: &str, val: i64, next: i64, price: i64| {
+            json!({"id": id, "name": name, "lv": 1, "val": val, "next": {"val": next, "price": price, "level": 5, "needs": {"egg": 10}}})
+        };
+        let page = earning(|me| {
+            me["dive"] = json!({"level": 5, "left": 2, "daily": 3, "air": 90, "deep": 2, "deep_name": "海草林",
+                "gears": [gear("tank", "氧气瓶", 66, 80, 2000), gear("suit", "潜水服", 2, 3, 335)]});
+        });
+        let told = [("下水", "今天还有 2 次，氧气 90 秒，最深能到海草林，一次约捞 150 金币"), ("氧气瓶", "现在 1 级，升级要 鸡蛋 0/10\n升了也不会多赚"),
+                    ("潜水服", "现在 1 级，升级要 鸡蛋 0/10\n每天约多赚 345 金币，2 天回本")];
+        assert_eq!(rows_of(&page, "潜水"), told.map(|(name, detail)| (name.to_owned(), detail.to_owned())));
     }
 
     #[test]

@@ -34,11 +34,11 @@ The game itself is only in Chinese, so the app translates the names of crops, an
 | --- | --- |
 | Field | Harvest, plant, water, fertilize, buy fertilizer, open new plots, gather, clean up, catch bugs. You choose the crop, or let it pick the one that earns the most |
 | Ranch | Collect, feed and pat, buy animals and feed, swap animals for better ones, breed, change and train pets |
-| Workshop | Keeps the machines busy: first what orders need, then what earns the most. That can be goods that another player asks for and pays well |
+| Workshop | Builds it, adds machines and keeps them busy: first what orders need, then what earns the most. That can be goods that another player asks for and pays well |
 | Orders | Delivers as soon as everything is there, loads the ship, swaps orders that lose money or cannot be done. For the guild orders that a whole server fills together, it delivers in one go once there is enough for a share of the reward |
 | Trade | Sells what is left over, buys what orders are missing, sells to players who are looking for something, runs your stall |
 | Fishing | Fishes, lands big fish, joins the fishing contests (at the lake from the shore, at sea on a boat, each with its own switch, only the first 30 casts, whose fish can be sold) |
-| Mine & diving | Mines on the levels that pay most, smelts bars, upgrades the pickaxe, dives, joins the daily treasure contest (goes home with the prize for taking part and does not compete for a place) |
+| Mine & diving | Mines on the levels that pay most, smelts bars, upgrades the pickaxe, dives, upgrades the diving gear (what pays back soonest comes first), joins the daily treasure contest (goes home with the prize for taking part and does not compete for a place) |
 | Neighbors | Steals crops, helps with watering, makes friends, leaves poops at friends. You can tick people it must never steal from and set how many seconds it waits between two thefts |
 | Rewards & upgrades | Check-in, tasks, achievements, mailbox, museum, upgrades, heroes |
 | Money | Where gold comes from and where it goes, down to every single entry |

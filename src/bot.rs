@@ -56,7 +56,7 @@ const CONTEST_ROUND: Duration = Duration::from_secs(90); // Contest fishing betw
 const LAST_CAST: f64 = 8.0; // No contest cast starts this many seconds before the end
 const BOAT_PATIENCE: Duration = Duration::from_secs(60); // The farm waits no longer than this for a boat to come to rest,
 const BOAT_REST: f64 = 120.0; // and then works for this many seconds before the app looks for the boat again
-const BOAT_REFUSALS: u32 = 5; // In a row, because a boat may set off between a look and a cast
+const REFUSALS: u32 = 5; // In a row. A boat may set off between a look and a cast, and landing a big fish leaves the arena
 const ARENA_SHORE: (f64, f64) = (400.0, 440.0); // Where the player stands in the contest arena, at the end of the path from the gate
 const ARENA_POND: (i64, i64) = (400, 396); // Water in front of it that counts as the pond
 const AHEAD: f64 = 30.0; // Everything else ends this many seconds before a treasure contest, so the first dig is in time
@@ -1543,6 +1543,11 @@ impl Bot {
             }
             let reply = self.api("/presence", Some(here))?;
             if !is_true(&reply["ok"]) {
+                refusals += 1;
+                if refusals < REFUSALS {
+                    pause(1000, 1500);
+                    continue;
+                }
                 self.turn_away(&format!("进不了赛场，{}", message(&reply)), end);
                 break;
             }
@@ -1575,7 +1580,7 @@ impl Bot {
             let cast = &reply["cast"];
             if !is_true(&reply["ok"]) || cast["id"].is_null() {
                 refusals += 1;
-                if at_sea && refusals < BOAT_REFUSALS {
+                if refusals < REFUSALS {
                     pause(1000, 1500);
                     continue;
                 }
@@ -2692,7 +2697,8 @@ mod tests {
             _ => json!({"ok": false, "error": "moon", "msg": "这一场在月亮上钓"}),
         });
         bot.check().unwrap();
-        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/presence", "/act cast pond", "/presence leave"]);
+        let tries = [["/presence", "/act cast pond"].repeat(5), vec!["/presence leave"]].concat();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), tries, "a refusal may be a matter of seconds");
         assert!(bot.check_again, "the farm has waited for a while");
         for _ in 0..2 {
             bot.check().unwrap();
@@ -2701,6 +2707,32 @@ mod tests {
         }
         assert_eq!(entries(&bot), ["钓鱼大赛：这一场在月亮上钓，这一场不钓了", "收获：收了 小麦 ×5", "收获：收了 小麦 ×5"]);
         let _ = std::fs::remove_file(log_file(113));
+    }
+
+    #[test]
+    fn a_contest_that_refuses_a_cast_or_two_goes_on() {
+        let start = now().floor() - 60.0;
+        let contest = move |sell: i64| json!({"on": true, "start": start, "end": start + 1200.0, "free_left": 220, "sell_left": sell, "kind": "lake"});
+        let (mut looks, mut casts) = (0, 0);
+        let answers = Mutex::new(move |route: &str, body: &Value| match (route, menu::text(&body["action"])) {
+            ("/presence", _) => {
+                looks += 1;
+                json!({"ok": looks > 1, "msg": "大赛还没开始", "seq": 1, "wseq": 1})
+            }
+            (_, "cast") => {
+                casts += 1;
+                json!({"ok": matches!(casts, 3 | 7), "msg": "今天的 23 竿钓完了", "cast": {"id": "c", "bite_ms": 10, "window_ms": 30}, "state": {"me": {"plots": []}}})
+            }
+            _ => json!({"ok": true, "msg": format!("钓到第 {casts} 竿的鱼"), "events": [{"type": "catch"}],
+                "state": {"me": {"plots": []}, "contest": contest(i64::from(casts < 7))}}),
+        });
+        let (mut bot, asked) = angler(119, contest(2), move |route, body| (answers.lock().unwrap())(route, body));
+        bot.check().unwrap();
+        assert_eq!(entries(&bot), ["钓鱼：钓到第 3 竿的鱼", "钓鱼：钓到第 7 竿的鱼"], "never five times in a row");
+        let tries = |count: usize| [["/presence", "/act cast pond"].repeat(count), vec!["/act reel"]].concat();
+        let expected = [vec!["/presence"], tries(3), tries(4), vec!["/presence leave"]].concat();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), expected);
+        let _ = std::fs::remove_file(log_file(119));
     }
 
     #[test]
