@@ -53,7 +53,7 @@
 钓鱼大赛 | fishing contest | 낚시 대회
 只钓能卖钱的前 30 竿，期间不收菜不偷菜 | only the first 30 casts, because later fish bring no gold. No harvesting or stealing meanwhile | 골드를 버는 처음 30번만 낚고, 그동안 수확과 서리는 안 함
 挖矿 | mining | 채굴
-体力够 30 点就去，也炼锭、升级镐子 | goes with 30 energy, smelts bars and upgrades the pickaxe | 체력이 30이면 가고, 주괴 제련과 곡괭이 강화도 함
+体力够 30 点就去。先看遍电梯能到的每一层，哪里每点体力最赚就挖哪里，不是越深越好。也炼锭、升级镐子 | goes with 30 energy. Looks at every level the elevator reaches first, then digs wherever a point of energy brings most, which is not always the deepest. Also smelts bars and upgrades the pickaxe | 체력이 30이면 감. 먼저 승강기가 서는 층을 모두 둘러보고, 체력 1당 가장 많이 버는 곳을 캠. 깊다고 더 좋은 건 아님. 주괴 제련과 곡괭이 강화도 함
 下矿前吃面包 | eat bread before mining | 채굴 전에 빵 먹기
 吃多出来的，吃到当天的上限 | only spare bread, up to the limit of the day | 남는 빵만 하루 한도까지
 自动潜水 | dive | 자동 잠수
@@ -579,6 +579,8 @@
 什么也没挖到 | found nothing | 아무것도 못 캠
 得 {} | got {} | {} 획득
 吃了 {#} 个{} | ate {2} ×{1} | {2} {1}개 먹음
+挖了第 {#} 层 | dug on level {} | {}층에서 캠
+挖了第 {} 层 | dug on levels {} | {}층에서 캠
 从第 {#} 层挖到第 {#} 层 | from level {} down to level {} | {}층부터 {}층까지
 什么也没捞到 | found nothing | 아무것도 못 건짐
 捞到 {} | brought up {} | {} 건짐

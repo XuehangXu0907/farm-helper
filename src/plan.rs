@@ -205,7 +205,7 @@ pub fn meals_today(mine: &Value, energy: i64) -> (i64, i64) {
 }
 
 /// How many loaves of bread can be eaten in the mine now: no more than the game allows today, and none that is spoken for.
-/// Other food sells for more than the ore it brings.
+/// Bread is the cheapest food for its energy, and one machine bakes as much as the game allows.
 pub fn meals(game: &Value, catalog: &Value, config: &Config) -> i64 {
     let (me, mine) = (&game["me"], &game["me"]["mine"]);
     let energy = number(&catalog["mine_food"][BREAD]);
@@ -527,7 +527,8 @@ fn crafting<'a>(
     let unready = |s: &&Value| s["recipe"] == BREAD && s["ready_at"].as_f64().is_none_or(|at| at > time(game));
     let mut baking = list(&me["workshop"]["slots"]).filter(unready).count();
     let energy = number(&catalog["mine_food"][BREAD]);
-    // A loaf brings about 35 gold of ore, more per minute than most orders pay. So one machine always bakes for the mine.
+    // A loaf brings about 80 gold from the mine with a good pickaxe, more per minute than most orders pay. So one machine always
+    // bakes for the mine.
     if config.mine && config.mine_food && energy > 0 && baking == 0 {
         let (eaten, most) = meals_today(&me["mine"], energy);
         if stock_of(&outlook.stock, BREAD) < most - eaten {

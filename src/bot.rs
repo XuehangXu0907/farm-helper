@@ -590,6 +590,8 @@ pub struct Bot {
     in_contest: bool,
     /// The mine as last seen with someone in it, and since when it looks like that.
     dug: Option<(Value, Instant)>,
+    /// The floors of the mine that were seen on this day of the game.
+    floors: mine::Floors,
     contest_start: Option<f64>,
     /// When the treasure contest begins and ends.
     treasure: Option<(f64, f64)>,
@@ -615,7 +617,7 @@ impl Bot {
         let agent = ureq::AgentBuilder::new()
             .tls_connector(Arc::new(tls))
             .build();
-        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, in_contest: false, dug: None, contest_start: None, treasure: None, hunted: None, result_due: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now(), pooped: Default::default(), next_poop: Instant::now() })
+        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, in_contest: false, dug: None, floors: Default::default(), contest_start: None, treasure: None, hunted: None, result_due: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now(), pooped: Default::default(), next_poop: Instant::now() })
     }
 
     /// `hello` is the first entry in the log.
@@ -1122,11 +1124,12 @@ impl Bot {
         Ok(())
     }
 
-    /// On a new day of the game, every friend can get a poop again.
+    /// On a new day of the game, every friend can get a poop again, and all rocks in the mine are back.
     fn notice_day(&mut self, game: &Value) {
-        let end = game["day_end"].as_f64().unwrap_or(0.0);
+        let Some(end) = game["day_end"].as_f64() else { return };
         if end != self.pooped.0 {
             self.pooped = (end, HashSet::new());
+            self.floors.clear();
         }
     }
 
@@ -1347,7 +1350,7 @@ impl Bot {
         Ok(())
     }
 
-    /// Uses the energy in the mine, as deep down as it gets.
+    /// Uses the energy in the mine, wherever it brings most.
     fn dig(&mut self, me: &Value) -> Result<(), String> {
         let (mine, level) = (&me["mine"], menu::number(&me["level"]));
         let inside = menu::number(&mine["floor"]) > 0;
@@ -1357,8 +1360,7 @@ impl Bot {
         if !self.config().mine || level < menu::number(&mine["level"]) || !self.quiet_for(TRIP_TIME) {
             return Ok(());
         }
-        let mut mine = mine.clone();
-        let mut meals = 0;
+        let (mut mine, mut meals) = (mine.clone(), 0);
         if inside {
             // The player may be digging on the farm page. Go on only when nothing has changed for a while.
             let look = json!([mine["floor"], mine["cells"]]);
@@ -1373,35 +1375,44 @@ impl Bot {
                     return Ok(());
                 }
             }
+            self.floors.insert(menu::number(&mine["floor"]), mine.clone());
         } else {
             let full = menu::number(&mine["en_max"]).min(mine::FULL_TRIP);
             if full < 1 || mine::energy(&mine) < full {
                 return Ok(());
             }
-            meals = self.eat()?;
-            mine = self.dig_step(json!({"action": "mine_enter", "floor": mine::entry_floor(&mine)}))?.0;
+            // Orders may have taken bread since this check began, and the player may have gone into the mine.
+            let mut game = self.api("", None)?;
+            self.apply(&game);
+            if menu::number(&game["me"]["mine"]["floor"]) > 0 {
+                return Ok(());
+            }
+            meals = self.eat(plan::meals(&game, &game["catalog"], &self.config()));
+            mine = game["me"]["mine"].take();
         }
-        let first = menu::number(&mine["floor"]);
         let before = lock(&self.state).count;
-        let mut found: BTreeMap<String, i64> = BTreeMap::new();
-        let result = self.dig_floors(&mut mine, &mut found);
-        let left = self.dig_step(json!({"action": "mine_leave"}));
+        let (mut dug, mut found) = (BTreeSet::new(), BTreeMap::new());
+        let mut result = self.dig_floors(&mut mine, &mut dug, &mut found);
+        if result.is_err() || menu::number(&mine["floor"]) > 0 {
+            result = result.and(self.dig_step(json!({"action": "mine_leave"})).map(drop));
+        }
         let found: Vec<String> = found
             .iter()
             .map(|(id, count)| if id == "gold" { format!("{count} 金币") } else { format!("{} ×{count}", self.item_name(id)) })
             .collect();
         let found = if found.is_empty() { "什么也没挖到".into() } else { format!("得 {}", found.join("、")) };
         let ate = if meals > 0 { format!("吃了 {meals} 个面包，") } else { String::new() };
-        self.log_trip(before, format!("挖矿：{ate}从第 {first} 层挖到第 {} 层，{found}", menu::number(&mine["floor"])), "");
-        result.and(left.map(drop))
+        let floors: Vec<String> = dug.iter().map(i64::to_string).collect();
+        let place = if floors.is_empty() { String::new() } else { format!("挖了第 {} 层，", floors.join("、")) };
+        // Sometimes there is only time for a look at some floors.
+        if meals > 0 || !floors.is_empty() {
+            self.log_trip(before, format!("挖矿：{ate}{place}{found}"), "");
+        }
+        result
     }
 
-    /// Eats spare bread, so one trip gets deeper. Only as much as there is time to use before something else is due.
-    fn eat(&mut self) -> Result<i64, String> {
-        // Orders may have taken bread since this check began.
-        let game = self.api("", None)?;
-        self.apply(&game);
-        let mut meals = plan::meals(&game, &game["catalog"], &self.config());
+    /// Eats spare bread, so one trip brings more. Only as much as there is time to use before something else is due.
+    fn eat(&mut self, mut meals: i64) -> i64 {
         while meals > 0 && !self.quiet_for(TRIP_TIME + MEAL_TIME * meals as f64) {
             meals -= 1;
         }
@@ -1409,23 +1420,37 @@ impl Bot {
             if let Err(error) = self.dig_step(json!({"action": "eat", "item": plan::BREAD})) {
                 // The trip works without food too.
                 self.log(&error);
-                return Ok(eaten);
+                return eaten;
             }
         }
-        Ok(meals)
+        meals
     }
 
-    fn dig_floors(&mut self, mine: &mut Value, found: &mut BTreeMap<String, i64>) -> Result<(), String> {
+    /// Takes one step after the other, until the energy is used up or something else is due.
+    fn dig_floors(&mut self, mine: &mut Value, dug: &mut BTreeSet<i64>, found: &mut BTreeMap<String, i64>) -> Result<(), String> {
         let ores = lock(&self.state).catalog["ores"].clone();
         while mine::energy(mine) > 0 && self.config().mine && !self.paused() && self.quiet_for(LEAVE_TIME) {
-            let body = if mine::has_ladder(mine) {
-                json!({"action": "mine_down"})
-            } else {
-                let Some(cell) = mine::best_rock(mine, &ores) else { break };
-                json!({"action": "mine_hit", "cell": cell})
+            let Some(step) = mine::next_step(&self.floors, mine, &ores) else { break };
+            let here = menu::number(&mine["floor"]);
+            let goal = match menu::text(&step["action"]) {
+                "mine_enter" => menu::number(&step["floor"]),
+                "mine_down" => here + 1,
+                "mine_leave" => 0,
+                _ => here,
             };
-            let (now, events) = self.dig_step(body)?;
+            // A floor where something goes wrong is left alone for the rest of the day, so the others get their turn.
+            if goal > 0 {
+                self.floors.insert(goal, Value::Null);
+            }
+            let (now, events) = self.dig_step(step)?;
             *mine = now;
+            let floor = menu::number(&mine["floor"]);
+            if floor > 0 {
+                self.floors.insert(floor, mine.clone());
+            }
+            if goal == here {
+                dug.insert(here);
+            }
             for event in menu::list(&events).filter(|e| e["type"] == "mine_break") {
                 for (item, count) in menu::needs(&event["items"]) {
                     *found.entry(item.clone()).or_default() += count;
@@ -1442,6 +1467,7 @@ impl Bot {
     fn dig_step(&mut self, body: Value) -> Result<(Value, Value), String> {
         let mut reply = self.api("/act", Some(body))?;
         self.apply(&reply["state"]);
+        self.notice_day(&reply["state"]);
         if !is_true(&reply["ok"]) {
             return Err(format!("挖矿：{}", message(&reply)));
         }
@@ -1911,6 +1937,7 @@ fn refused_wait(job: &Request, game: &Value) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mine::tests::Shaft;
     use crate::treasure::tests::Host;
     use std::io::{BufRead, BufReader, Read};
 
@@ -2594,6 +2621,124 @@ mod tests {
         assert_eq!(result(json!({"rank": 41, "score": score, "chests": 1, "gold": 0})), ["挖宝大赛：第 41 名，参与奖 肥料 ×3"], "only once");
         assert_eq!(result(json!({"rank": 2, "score": score, "chests": 1, "gold": 800})), ["挖宝大赛：第 2 名，奖 800 金币"], "when hardly anybody came");
         let _ = std::fs::remove_file(log_file(70));
+    }
+
+    /// A farm with a mine and nothing else to do. The game tells what was asked of it.
+    fn miner(slot: usize, shaft: Shaft) -> (Bot, Arc<Mutex<(Shaft, f64)>>, Receiver<String>) {
+        let _ = std::fs::remove_file(log_file(slot));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), mine: true, ..Default::default() };
+        let state: State = Arc::new(Mutex::new(Shared { slot, config, ..Default::default() }));
+        let day_end = now().ceil() + 1000.0;
+        let (host, (seen, asked)) = (Arc::new(Mutex::new((shaft, day_end))), channel());
+        let game_host = host.clone();
+        let server = game(move |_, body| {
+            let (shaft, day_end) = &mut *game_host.lock().unwrap();
+            let answer = if body.is_null() { Ok(json!([])) } else { shaft.answer(body) };
+            if !body.is_null() {
+                let place = body["floor"].as_i64().or(body["cell"].as_i64()).map(|place| format!(" {place}")).unwrap_or_default();
+                let _ = seen.send(menu::text(&body["action"]).replace("mine_", "") + &place);
+            }
+            let names = json!({"amethyst": {"name": "紫水晶"}, "coal": {"name": "煤"}});
+            let catalog = json!({"ores": mine::tests::ores(), "items": names, "mine_food": {"bread": 5}});
+            let me = json!({"plots": [], "level": 9, "mine": shaft.mine, "barn": {"bread": 1}});
+            let state = json!({"now": now(), "day_end": *day_end, "catalog": catalog, "me": me});
+            match answer {
+                _ if body.is_null() => state,
+                Ok(events) => json!({"ok": true, "msg": "", "state": state, "events": events}),
+                Err(why) => json!({"ok": false, "msg": why, "state": state}),
+            }
+        });
+        (Bot { server, ..Bot::new(state).unwrap() }, host, asked)
+    }
+
+    #[test]
+    fn digs_on_the_best_floors_and_remembers_them_until_the_day_ends() {
+        let floors = |shaft: &mut Shaft| {
+            shaft.lay(1, &[("stone", 1), ("stone", 1)]);
+            shaft.lay(6, &[("gem", 3), ("gem", 3), ("coal", 1)]);
+            shaft.lay(7, &[("gem", 3), ("chest", 1), ("stone", 1)]);
+        };
+        let mut shaft = Shaft::new(3, 2, 8, 1);
+        floors(&mut shaft);
+        let (mut bot, host, asked) = miner(76, shaft);
+        let trip = |bot: &mut Bot| {
+            bot.check().unwrap();
+            (entries(bot).pop().unwrap(), asked.try_iter().collect::<Vec<_>>().join(", "))
+        };
+        let first = "enter 1, leave, enter 6, hit 1, hit 0, leave";
+        assert_eq!(trip(&mut bot), ("挖矿：挖了第 6 层，得 紫水晶 ×2".into(), first.into()));
+        host.lock().unwrap().0.mine["en"] = json!(1);
+        assert_eq!(trip(&mut bot).1, "", "it is still tired");
+        host.lock().unwrap().0.mine["en"] = json!(3);
+        let second = "enter 6, hit 2, down, hit 1, hit 0, leave";
+        assert_eq!(trip(&mut bot), ("挖矿：挖了第 6、7 层，得 紫水晶 ×1、煤 ×1、99 金币".into(), second.into()), "it still knows the floors");
+        let next_day = || {
+            let (shaft, day_end) = &mut *host.lock().unwrap();
+            floors(shaft);
+            (shaft.mine["en"], shaft.mine["floor"], *day_end) = (json!(2), json!(0), *day_end + 86400.0);
+        };
+        next_day();
+        assert_eq!(trip(&mut bot).1, first, "everything has grown back");
+
+        // When the day ends, the game takes everybody up at once.
+        next_day();
+        let mut mine = bot.dig_step(json!({"action": "mine_enter", "floor": 6})).unwrap().0;
+        bot.floors = [(1, Value::Null), (6, mine.clone())].into();
+        next_day();
+        bot.dig_floors(&mut mine, &mut BTreeSet::new(), &mut BTreeMap::new()).unwrap_err();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["enter 6", "hit 1"]);
+        assert_eq!(trip(&mut bot).1, first, "nothing is wrong with floor 6");
+        let _ = std::fs::remove_file(log_file(76));
+    }
+
+    #[test]
+    fn eats_before_it_digs() {
+        let mut shaft = Shaft::new(3, 2, 1, 1);
+        shaft.mine["food_max"] = json!(200);
+        shaft.lay(1, &[("coal", 1), ("coal", 1), ("coal", 1), ("coal", 1), ("coal", 1), ("coal", 1), ("coal", 1), ("stone", 1)]);
+        let (mut bot, _host, asked) = miner(110, shaft);
+        lock(&bot.state).config.mine_food = true;
+        bot.check().unwrap();
+        assert_eq!(entries(&bot), ["挖矿：吃了 1 个面包，挖了第 1 层，得 煤 ×7"]);
+        assert_eq!(asked.try_iter().map(|step| step.split(' ').next().unwrap().to_owned()).filter(|step| step != "hit").collect::<Vec<_>>(), ["eat", "enter", "leave"]);
+        let _ = std::fs::remove_file(log_file(110));
+    }
+
+    #[test]
+    fn does_not_disturb_the_player_in_the_mine() {
+        let mut shaft = Shaft::new(3, 2, 1, 1);
+        shaft.lay(1, &[("gem", 3), ("gem", 3), ("stone", 1)]);
+        let me = json!({"level": 9, "mine": shaft.mine});
+        shaft.answer(&json!({"action": "mine_enter", "floor": 1})).unwrap();
+        let inside = json!({"level": 9, "mine": shaft.mine});
+        let (mut bot, _host, asked) = miner(111, shaft);
+        bot.dig(&me).unwrap();
+        assert_eq!(asked.try_iter().count(), 0, "the player went in after the farm was checked");
+        bot.dig(&inside).unwrap();
+        bot.dig(&inside).unwrap();
+        assert_eq!(asked.try_iter().count(), 0, "maybe only thinking");
+        // This cannot be told on a computer that was started only now.
+        if let Some(long_ago) = Instant::now().checked_sub(ABANDONED) {
+            bot.dug.as_mut().unwrap().1 = long_ago;
+            bot.dig(&inside).unwrap();
+            assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["hit 1", "hit 0", "leave"], "nobody is there any more");
+        }
+        let _ = std::fs::remove_file(log_file(111));
+    }
+
+    #[test]
+    fn a_floor_that_is_closed_does_not_keep_it_from_digging() {
+        let mut shaft = Shaft::new(3, 2, 8, 1);
+        shaft.shut = vec![1];
+        shaft.lay(6, &[("coal", 1), ("gem", 3), ("gem", 3), ("stone", 1)]);
+        let (mut bot, host, asked) = miner(77, shaft);
+        assert_eq!(bot.check().unwrap_err(), "挖矿：这一层进不去");
+        bot.check().unwrap();
+        let steps = ["enter 1", "leave", "enter 6", "hit 2", "hit 1", "leave"];
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), steps, "only one try a day, and it makes sure that nobody stays in the mine");
+        assert_eq!(host.lock().unwrap().0.mine["floor"], 0);
+        assert_eq!(entries(&bot), ["挖矿：挖了第 6 层，得 紫水晶 ×2"]);
+        let _ = std::fs::remove_file(log_file(77));
     }
 
     #[test]

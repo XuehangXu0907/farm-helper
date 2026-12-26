@@ -565,7 +565,7 @@ mod tests {
 
     /// Texts that are only looked for in the log or on the page of the game, or that get their other half before they are shown.
     const NOT_SHOWN: [&str; 40] = [
-        "刚熟", "卖给", "卖给 ", "挖矿：{ate}从第 {first} 层挖到第 {} 层，{found}", "钓鱼：大鱼上钩了{hint}", " 金币", " 金", "先押 ", "退回 ",
+        "刚熟", "卖给", "卖给 ", "挖矿：{ate}{place}{found}", "钓鱼：大鱼上钩了{hint}", " 金币", " 金", "先押 ", "退回 ",
         "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{}（得 {} 金币）{}", "卖了 ", " 拉上来了", "从 ", " 家偷了 ", " 个",
         "先给更赚的单", "今天的额度{limit}，{}恢复后交", "小", "一般", "赚头{small}，占 {:.0} 点额度只多赚 {gain:.0} 金币", "领奖励（",
         "全服交了 {}/{} 个，交满后发奖{share}", "买 {count} 份 ", "{}后{}", "再喂", "能收", "{}长大 {}/{}，{detail}", "{}在产房里", "放{}配 ",
@@ -593,7 +593,7 @@ mod tests {
     }
 
     /// Lines of the log and of the pages, with names that nobody has.
-    const LINES: [(&str, &str, &str); 46] = [
+    const LINES: [(&str, &str, &str); 48] = [
         ("买肥料：买了 5 个肥料（25 金币）", "Buy fertilizer: bought fertilizer ×5 (25 gold)", "비료 구매: 비료 5개 구매함(25골드)"),
         ("买动物：买了一只母蚯蚓（27 金币），记得喂饲料", "Buy animal: bought a female earthworm (27 gold), remember to give it feed", "동물 구매: 지렁이 암컷 구매함(27골드), 사료 주는 것 잊지 말기"),
         ("买缺的货（羊毛 ×2，112 金币）：买了 小满 的 2 个羊毛，花了 112 金币", "Buy missing goods (wool ×2, 112 gold): bought wool ×2 from 小满, for 112 gold", "부족한 물건 구매(양털 2개, 112골드): 小满에게서 양털 2개 구매함, 112골드 씀"),
@@ -614,6 +614,8 @@ mod tests {
         ("幼崽进牧场：2星公魔沼蛙幼崽住进牧场了，能陪你 12 天", "Young to the ranch: a young male gromp of 2 stars moved to the ranch, stays for 12 days", "새끼를 목장으로: 별 2개 새끼 심술두꺼비 수컷이 목장에 들어옴, 12일 동안 함께함"),
         ("打扫：扫了 3 坨，得到肥料 ×3", "Clean: swept up 3, got fertilizer ×3", "청소: 3덩이 치움, 비료 3개 얻음"),
         ("拉屎 小满：在小满家拉了一坨", "Poop at 小满: left one at 小满", "똥 싸기 小满: 小满네 집에 한 덩이 쌈"),
+        ("挖矿：吃了 7 个面包，挖了第 6、26、81 层，得 紫水晶 ×3、99 金币", "Mining: ate bread ×7, dug on levels 6, 26, 81, got amethyst ×3, 99 gold", "채굴: 빵 7개 먹음, 6, 26, 81층에서 캠, 자수정 3개, 99골드 획득"),
+        ("挖矿：挖了第 6 层，什么也没挖到", "Mining: dug on level 6, found nothing", "채굴: 6층에서 캠, 아무것도 못 캠"),
         ("挖矿：吃了 2 个面包，从第 1 层挖到第 12 层，得 石头 ×30、煤 ×7、58 金币", "Mining: ate bread ×2, from level 1 down to level 12, got stone ×30, coal ×7, 58 gold", "채굴: 빵 2개 먹음, 1층부터 12층까지, 돌 30개, 석탄 7개, 58골드 획득"),
         ("捐博物馆：捐给博物馆：小麦、胡萝卜、番茄 等 5 件", "Donate to the museum: donate to the museum: wheat, carrot, tomato and more, 5 in all", "박물관 기증: 박물관에 기증: 밀, 당근, 토마토 등 5개"),
         ("换掉赚头小的订单（占 40 点额度，只多赚 12 金币）：这单不做了，下一单 30 分钟后来", "Swap an order that earns little (only 12 gold more for 40 points of the limit): dropped this order, the next one comes in 30 min", "벌이가 적은 주문 교체(한도 40점에 12골드만 더 벎): 이 주문은 그만둠, 다음 주문은 30분 후에 옴"),
