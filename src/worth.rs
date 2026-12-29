@@ -2,7 +2,7 @@
 
 use crate::bot::{Config, AUTO_CROP};
 use crate::menu::{is_true, item_info, list, needs, number, text};
-use crate::plan::{self, is_find, BREAD, MAX_PLANT_COST};
+use crate::plan::{self, is_find, BREAD};
 use serde_json::{json, Value};
 
 /// Minutes from something being ready until the app has used its place again.
@@ -160,8 +160,8 @@ impl<'a> Worth<'a> {
     /// What the app plants by itself: the quickest of the crops that earn nearly the most. A plot that is soon free again
     /// can serve the next order, and orders add about a tenth to what the plots earn.
     pub fn choice(&self) -> Option<&'a Value> {
-        let plots = list(&self.me["plots"]).count() as i64;
-        let affordable: Vec<_> = self.crops().into_iter().filter(|(c, _)| number(&c["seed"]) * plots <= MAX_PLANT_COST).collect();
+        let (plots, most) = (list(&self.me["plots"]).count() as i64, plan::seed_money(self.me));
+        let affordable: Vec<_> = self.crops().into_iter().filter(|(c, _)| number(&c["seed"]) * plots <= most).collect();
         let best = affordable.first()?.1;
         let good = affordable.iter().filter(|(_, rate)| *rate >= best - best.abs() * NEARLY);
         good.map(|(crop, _)| *crop).min_by_key(|c| number(&c["minutes"]))
@@ -217,10 +217,16 @@ impl<'a> Worth<'a> {
     /// Whether a machine never has to wait for this: crops can be grown, and the finds for it lie in the barn. What the
     /// animals give is worth a machine of its own.
     fn at_any_time(&self, recipe: &Value) -> bool {
+        self.can_make(recipe, &|_| false)
+    }
+
+    /// Whether the farm comes by all the parts itself. `given` tells which of them its animals give.
+    fn can_make(&self, recipe: &Value, given: &dyn Fn(&str) -> bool) -> bool {
         needs(&recipe["needs"]).all(|(item, count)| {
             self.unlocked().any(|c| c["id"] == item.as_str())
-                || plan::recipe(self.me, self.catalog, item).is_some_and(|r| self.at_any_time(r))
+                || plan::recipe(self.me, self.catalog, item).is_some_and(|r| self.can_make(r, given))
                 || is_find(self.catalog, item) && self.there(item) >= count
+                || given(item)
         })
     }
 
@@ -243,10 +249,10 @@ impl<'a> Worth<'a> {
         steps.filter(|step| step.count > 0).collect()
     }
 
-    /// What an animal's product is worth: in the shop, or as a part of something better. The machine's time then costs as
-    /// much as bread would have earned in it. The recipe is the something better.
+    /// What an animal's product is worth: in the shop, or as a part of something better that the farm can make. The machine's
+    /// time then costs as much as bread would have earned in it. The recipe is the something better.
     pub fn product(&self, product: &str) -> (f64, Option<&'a Value>) {
-        let rare = |item: &str| self.catalog["ranch"]["rare_of"].as_object().is_some_and(|all| all.values().any(|r| r == item));
+        let own = |item: &str| item == product || list(&self.me["pens"]).filter_map(|pen| self.animal_info(pen)).any(|a| a["product"] == item);
         let gain = |r: &Value, but: &str| {
             let parts: f64 = needs(&r["needs"]).filter(|(part, _)| *part != but).map(|(part, n)| n as f64 * self.usual(part)).sum();
             self.usual(text(&r["id"])) - parts
@@ -256,7 +262,7 @@ impl<'a> Worth<'a> {
         let recipes = || list(&self.catalog["recipes"]).filter(open);
         let bread = recipes().find(|r| r["id"] == BREAD).map_or(0.0, |r| gain(r, "") / minutes(r));
         let made = recipes().filter(|r| self.config.make_goods && number(&r["needs"][product]) > 0);
-        let made = made.filter(|r| !needs(&r["needs"]).any(|(part, _)| rare(part)));
+        let made = made.filter(|r| self.can_make(r, &own));
         let made = made.map(|r| ((gain(r, product) - bread * minutes(r)) / number(&r["needs"][product]) as f64, Some(r)));
         made.fold((self.usual(product), None), |best, next| if next.0 > best.0 { next } else { best })
     }
@@ -460,8 +466,32 @@ mod tests {
         let picked = |me: &Value| text(&Worth::new(me, &catalog, &auto).filler().unwrap()["id"]).to_owned();
         assert_eq!(text(&Worth::new(&me, &catalog, &auto).crops()[0].0["id"]), "rose");
         assert_eq!(picked(&me), "wheat", "nine plots of roses would cost 540 gold");
+        me["level"] = json!(12);
+        assert_eq!(picked(&me), "rose", "a better farm has the gold for better seeds");
+        me["level"] = json!(10);
         me["plots"] = json!([null, null, null, null, null, null, null, null]);
         assert_eq!(picked(&me), "rose");
+    }
+
+    #[test]
+    fn a_product_counts_only_as_goods_that_the_farm_can_make() {
+        let (mut catalog, mut me, on) = (catalog(), me(), config(|c| c.make_goods = true));
+        let add = |catalog: &mut Value, part: &str, all: Value| catalog[part].as_array_mut().unwrap().extend(all.as_array().unwrap().clone());
+        add(&mut catalog, "items", json!([{"id": "honey", "kind": "product", "today": 44}, {"id": "syrup", "kind": "goods", "today": 50}, {"id": "ruby", "kind": "ore", "today": 20},
+            {"id": "feast", "kind": "goods", "today": 400}, {"id": "charm", "kind": "goods", "today": 900}]));
+        add(&mut catalog, "animals", json!([{"id": "bee", "hours": 16, "product": "honey", "count": 2, "level": 3}]));
+        add(&mut catalog, "recipes", json!([{"id": "syrup", "minutes": 10, "level": 3, "needs": {"honey": 1}},
+            {"id": "feast", "minutes": 10, "level": 3, "needs": {"soil": 1, "syrup": 1, "wheat": 4}}, {"id": "charm", "minutes": 10, "level": 3, "needs": {"soil": 1, "ruby": 2}}]));
+        let best = |me: &Value| Worth::new(me, &catalog, &on).product("soil").1.map(|r| text(&r["id"]).to_owned()).unwrap();
+        assert_eq!(best(&me), "cake", "nobody here gives honey");
+        me["barn"] = json!({"honey": 9});
+        assert_eq!(best(&me), "cake", "a few from elsewhere are soon used up");
+        me["pens"] = json!([null, {"animal": "bee"}]);
+        assert_eq!(best(&me), "feast");
+        me["barn"] = json!({"ruby": 1});
+        assert_eq!(best(&me), "feast");
+        me["barn"] = json!({"ruby": 2});
+        assert_eq!(best(&me), "charm", "the rubies are there");
     }
 
     #[test]

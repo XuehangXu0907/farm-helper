@@ -40,7 +40,7 @@ The game itself is only in Chinese, so the app translates the names of crops, an
 | Fishing | Fishes, lands big fish, joins the fishing contests (at the lake from the shore, at sea on a boat, each with its own switch, only the first 30 casts, whose fish can be sold) |
 | Mine & diving | Mines on the levels that pay most, smelts bars, upgrades the pickaxe, dives, upgrades the diving gear (what pays back soonest comes first), joins the daily treasure contest (goes home with the prize for taking part and does not compete for a place) |
 | Neighbors | Steals crops, helps with watering, makes friends, leaves poops at friends. You can tick people it must never steal from and set how many seconds it waits between two thefts |
-| Rewards & upgrades | Check-in, tasks, achievements, mailbox, museum, upgrades, heroes |
+| Rewards & upgrades | Check-in, tasks, achievements, mailbox, the daily wish at the town's fountain, museum, upgrades, heroes |
 | Money | Where gold comes from and where it goes, down to every single entry |
 
 - When it buys land, upgrades, animals or missing goods, it keeps at least 20,000 gold.

@@ -15,7 +15,8 @@ const ORDER_CROPS: i64 = 60; // The most of one crop that any order has asked fo
 const ORDER_GOODS: i64 = 2; // The same for goods from the machines
 const KEEP_FINDS: i64 = 20; // Ore and finds that tools, goods or the museum need. Orders never ask for any
 pub const SELL_VALUE: i64 = 10; // Sell only when the spare ones bring this much gold
-pub const MAX_PLANT_COST: i64 = 500; // Never spend more gold than this on one planting
+const SEED_MONEY: i64 = 500; // The most gold for the seeds of one planting, ...
+const SEED_MONEY_GROWTH: i64 = 4; // ... or this many times the square of the level, by which orders pay more too
 /// About how much gold a day one more level brings: three energy whenever the bar was full, and one cast.
 const GYM_GAINS: [(&str, f64); 2] = [("stam", 10.0), ("arm", 3.0)];
 const LUNG: f64 = 2.0; // Seconds of air that one more level of the lungs brings
@@ -124,7 +125,7 @@ pub fn outlook<'a>(game: &'a Value, catalog: &Value, config: &Config) -> Outlook
             continue;
         }
         let judged = eta::find(&served, action, slot);
-        let waits = judged.is_some_and(|s| s.tomorrow || s.last);
+        let waits = judged.is_some_and(|s| s.tomorrow || s.last) || action == "deliver" && eta::used_up(me);
         let enough = needs(&order["items"]).all(|(item, count)| stock_of(&stock, item) >= count);
         if enough && config.deliver_orders && !waits {
             for (item, count) in needs(&order["items"]) {
@@ -659,6 +660,24 @@ fn parts_for_products<'a>(me: &'a Value, catalog: &'a Value, config: &'a Config)
     parts
 }
 
+/// What the next loaves of bread and a day of better goods are made of. The app grows these crops ahead, so it must not sell
+/// them: it would sow them again at once, and what earns more would never get a plot.
+fn grown_ahead<'a>(me: &'a Value, catalog: &'a Value, config: &'a Config) -> Vec<(&'a str, i64)> {
+    let mut parts = if config.plant_for_orders { parts_for_products(me, catalog, config) } else { Vec::new() };
+    if config.make_goods && config.crop == AUTO_CROP {
+        // Bread is worth more than its wheat, even while something else earns more on the plots.
+        let loaves = list(&me["workshop"]["slots"]).count() as i64 * OVEN_ROUNDS;
+        let bread = recipe(me, catalog, BREAD).into_iter().flat_map(|b| needs(&b["needs"]));
+        parts.extend(bread.map(|(part, each)| (part.as_str(), each * loaves)));
+    }
+    parts
+}
+
+/// The most gold for the seeds of one planting. The best crops of the higher levels have dear seeds.
+pub fn seed_money(me: &Value) -> i64 {
+    SEED_MONEY.max(SEED_MONEY_GROWTH * number(&me["level"]).pow(2))
+}
+
 /// An animal that could move into a pen.
 struct Newcomer {
     kind: String,
@@ -924,6 +943,10 @@ pub fn may_sell(catalog: &Value, config: &Config, item: &str) -> bool {
 
 fn selling(me: &Value, catalog: &Value, config: &Config, outlook: &Outlook, todo: &mut Vec<Request>) {
     let keep = reserved(me, catalog, outlook);
+    let mut ahead: HashMap<&str, i64> = HashMap::new();
+    for (part, count) in grown_ahead(me, catalog, config) {
+        *ahead.entry(part).or_default() += count;
+    }
     let mut spare: Vec<(&str, i64)> = outlook
         .stock
         .iter()
@@ -933,7 +956,8 @@ fn selling(me: &Value, catalog: &Value, config: &Config, outlook: &Outlook, todo
             if !useless && at_a_loss(catalog, item) {
                 return (*item, 0, 0);
             }
-            let (stock, least) = if useless { (0, 1) } else { (kept(me, catalog, config, item), SELL_VALUE) };
+            let own = || kept(me, catalog, config, item).max(stock_of(&ahead, item));
+            let (stock, least) = if useless { (0, 1) } else { (own(), SELL_VALUE) };
             (*item, count - stock_of(&keep, item) - stock, least)
         })
         .filter(|(item, count, least)| {
@@ -1085,12 +1109,16 @@ fn breeding(game: &Value, catalog: &Value, config: &Config, free: usize, pay: &m
 pub fn planting(game: &Value, catalog: &Value, config: &Config) -> Result<Vec<Value>, String> {
     let me = &game["me"];
     let worth = Worth::new(me, catalog, config);
-    let own = worth.filler().ok_or("选的作物还没解锁")?;
+    let mut own = worth.filler().ok_or("选的作物还没解锁")?;
     let bread = recipe(me, catalog, BREAD);
     let baked = |crop: &Value| bread.is_some_and(|b| number(&b["needs"][text(crop)]) > 0);
     let plots: Vec<&Value> = list(&me["plots"]).collect();
     let mut empty = plots.iter().enumerate().filter(|(_, p)| !p["crop"].is_string()).map(|(i, _)| i).peekable();
     let (mut bodies, mut cost) = (Vec::new(), 0);
+    let paid = |crop: &Value| number(&crop["seed"]) * plots.len() as i64 <= number(&game["gold"]);
+    if config.crop == AUTO_CROP && !paid(own) {
+        own = worth.crops().into_iter().map(|(crop, _)| crop).find(|crop| paid(crop)).unwrap_or(own);
+    }
 
     let outlook = outlook(game, catalog, config);
     let mut supply = outlook.stock.clone();
@@ -1107,14 +1135,8 @@ pub fn planting(game: &Value, catalog: &Value, config: &Config) -> Result<Vec<Va
             wants.push((want.item, want.count, want.deadline));
             wants.extend(parts(me, catalog, want.item, count).map(|(part, count)| (part, count, None)));
         }
-        wants.extend(parts_for_products(me, catalog, config).into_iter().map(|(item, count)| (item, count, None)));
     }
-    if config.make_goods && config.crop == AUTO_CROP {
-        // Bread is worth more than its wheat, even while something else earns more on the plots.
-        let loaves = list(&me["workshop"]["slots"]).count() as i64 * OVEN_ROUNDS;
-        let parts = bread.into_iter().flat_map(|b| needs(&b["needs"]));
-        wants.extend(parts.map(|(part, each)| (part.as_str(), each * loaves, None)));
-    }
+    wants.extend(grown_ahead(me, catalog, config).into_iter().map(|(item, count)| (item, count, None)));
     let others = plots.iter().filter(|p| p["crop"].is_string() && p["crop"] != own["id"] && !baked(&p["crop"])).count();
     let shared = plots.len().saturating_sub(OWN_CROP_PLOTS);
     let mut room = shared.saturating_sub(others);
@@ -1142,7 +1164,7 @@ pub fn planting(game: &Value, catalog: &Value, config: &Config) -> Result<Vec<Va
         cost += empty.count() as i64 * number(&own["seed"]);
         bodies.push(json!({"action": "plant", "plot": "all", "crop": own["id"]}));
     }
-    if cost > MAX_PLANT_COST {
+    if cost > seed_money(me) {
         return Err("这次播种超出花费上限".into());
     }
     Ok(bodies)
@@ -1457,6 +1479,21 @@ mod tests {
     }
 
     #[test]
+    fn hands_over_nothing_once_the_daily_limit_is_used_up() {
+        // The better order is complete and waits for tomorrow with its eggs. There are enough for the other one instead.
+        let orders = json!([{"slot": 0, "id": "a", "ready": true, "value": 100, "gold": 900, "items": {"egg": 10}},
+                            {"slot": 1, "id": "b", "ready": true, "value": 80, "gold": 300, "items": {"egg": 8}}]);
+        let on = config(|c| c.deliver_orders = true);
+        let farm = |left: i64| {
+            let mut farm = game(0, json!({"barn": {"egg": 12}, "pens": [{"animal": "hen"}], "orders": orders, "day_value_left": left}));
+            farm["day_end"] = json!(1000 + 6 * 3600);
+            farm
+        };
+        assert_eq!(sent(&farm(500), &on), ["deliver a"]);
+        assert!(sent(&farm(0), &on).is_empty(), "the game would refuse it at every look");
+    }
+
+    #[test]
     fn makes_the_goods_for_tomorrow_after_those_for_today() {
         let on = config(|c| (c.deliver_orders, c.plant_for_orders) = (true, true));
         let order = |slot: i64, gold: i64, items: Value| json!({"slot": slot, "id": slot, "ready": true, "value": 9, "gold": gold, "items": items});
@@ -1589,6 +1626,45 @@ mod tests {
         assert_eq!(plant(3, 9, 0, &on), ["0 wheat", "1 wheat", "2 wheat", "all carrot"]);
         assert_eq!(plant(3, 9, 2, &on), ["2 wheat", "all carrot"], "two are growing already");
         assert_eq!(plant(3, 0, 0, &config(|c| c.crop = AUTO_CROP.into())), ["all carrot"], "nobody bakes");
+    }
+
+    #[test]
+    fn does_not_sell_the_crops_that_it_grows_for_the_machines() {
+        // Otherwise it sows them again at once, and other crops that earn more never get a plot.
+        let mut catalog = catalog();
+        catalog["crops"][1]["yield"] = json!(20); // Carrots earn most
+        catalog["items"].as_array_mut().unwrap().push(json!({"id": "omelet", "today": 90, "kind": "goods"}));
+        catalog["recipes"].as_array_mut().unwrap().push(json!({"id": "omelet", "level": 3, "minutes": 20, "needs": {"egg": 1, "tomato": 3}}));
+        let on = config(|c| (c.crop, c.make_goods, c.plant_for_orders, c.sell_spare) = (AUTO_CROP.into(), true, true, true));
+        let busy = json!({"recipe": "copper_bar", "ready_at": 90_000});
+        let farm = |wheat: i64, tomato: i64| {
+            game(0, json!({"barn": {"wheat": wheat, "tomato": tomato}, "plots": vec![Value::Null; 4], "pens": [{"animal": "hen"}], "workshop": {"slots": vec![busy.clone(); 4]}}))
+        };
+        let grown = |crop: &str| (0..200).find(|n| {
+            let (wheat, tomato) = if crop == "wheat" { (*n, 200) } else { (200, *n) };
+            !planting(&farm(wheat, tomato), &catalog, &on).unwrap().iter().any(|b| b["crop"] == crop && b["plot"] != "all")
+        });
+        let kept = |crop: &str| {
+            let all = automatic(&farm(200, 200), &catalog, &on);
+            200 - all.iter().filter(|r| r.body["action"] == "sell" && r.body["item"] == crop).map(|r| number(&r.body["count"])).sum::<i64>()
+        };
+        assert_eq!((grown("wheat"), grown("tomato")), (Some(48), Some(36)), "two loaves for each oven, and what a day of eggs needs");
+        assert_eq!((kept("wheat"), kept("tomato")), (48, 36));
+        assert_eq!(kept("carrot"), 200, "there are none");
+    }
+
+    #[test]
+    fn sows_what_its_gold_pays_for() {
+        let mut catalog = catalog();
+        catalog["crops"][2]["yield"] = json!(90); // Tomatoes earn most
+        catalog["crops"][1]["yield"] = json!(9);
+        let sown = |gold: i64, crop: &str| {
+            let farm = game(gold, json!({"barn": {}, "plots": vec![Value::Null; 6]}));
+            text(&planting(&farm, &catalog, &config(|c| c.crop = crop.into())).unwrap()[0]["crop"]).to_owned()
+        };
+        assert_eq!(sown(12, AUTO_CROP), "tomato");
+        assert_eq!(sown(11, AUTO_CROP), "wheat", "six tomatoes or carrots cost twelve");
+        assert_eq!((sown(5, AUTO_CROP), sown(5, "tomato")), ("tomato".into(), "tomato".into()), "nothing fits, and the player's choice stays");
     }
 
     #[test]
@@ -1896,7 +1972,8 @@ mod tests {
     /// Geese bring 110 gold a day, raptors 148, or 224 with omelets.
     fn ranch_catalog() -> Value {
         let item = |id: &str, kind: &str, base: i64| json!({"id": id, "kind": kind, "base": base, "today": base});
-        json!({"feed_price": 1, "crops": [], "ranch": {"breed_cost": 0.2, "baby_refund": 0.2, "breed_rest_days": 3, "grow_meals": 3, "star_yield": {"1": 1.0, "2": 1.25, "3": 1.6},
+        json!({"feed_price": 1, "crops": [{"id": "wheat", "seed": 1, "minutes": 10, "yield": 2, "level": 1}, {"id": "potato", "seed": 2, "minutes": 40, "yield": 3, "level": 4}],
+            "ranch": {"breed_cost": 0.2, "baby_refund": 0.2, "breed_rest_days": 3, "grow_meals": 3, "star_yield": {"1": 1.0, "2": 1.25, "3": 1.6},
                       "rare_of": {"goose": "gold_egg", "raptor": "gold_egg", "worm": "pudding"}},
             "items": [item("wheat", "crop", 1), item("potato", "crop", 1), item("bread", "goods", 10), item("down", "product", 24), item("soil", "product", 12),
                       item("raptor_egg", "product", 40), item("omelet", "goods", 145), item("gold_egg", "product", 150), item("pudding", "goods", 900)],

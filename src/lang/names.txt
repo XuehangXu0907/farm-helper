@@ -344,6 +344,24 @@
 深海巨鱿 | giant squid | 심해 대왕오징어
 鲅鱼 | Spanish mackerel | 삼치
 飞鱼 | flying fish | 날치
+儒艮 | dugong | 듀공
+剑鱼 | swordfish | 황새치
+叶海龙 | leafy seadragon | 나뭇잎해룡
+小丑鱼 | clownfish | 흰동가리
+彩虹龙趸 | rainbow giant grouper | 무지개 대왕바리
+斧头鱼 | hatchetfish | 도끼고기
+比目鱼 | flounder | 넙치
+狮子鱼 | lionfish | 쏠배감펭
+石九公 | marbled rockfish | 쏨뱅이
+翻车鱼 | ocean sunfish | 개복치
+老海龟 | old sea turtle | 늙은 바다거북
+苏眉 | humphead wrasse | 나폴레옹피시
+草海马 | grass seahorse | 풀해마
+蓝雀鲷 | blue damselfish | 파랑돔
+蝴蝶鱼 | butterflyfish | 나비고기
+银鲳 | silver pomfret | 병어
+青鳞鱼 | sardinella | 밴댕이
+鹦嘴鱼 | parrotfish | 비늘돔
 秋刀鱼 | saury | 꽁치
 鳕鱼王 | king cod | 대왕 대구
 晨曦飞鱼 | dawn flying fish | 새벽 날치
@@ -434,6 +452,10 @@
 刺猬 | hedgehog | 고슴도치
 小狐狸 | little fox | 아기 여우
 小龙 | little dragon | 아기 용
+小湖怪 | little lake monster | 아기 호수 괴물
+小章鱼 | little octopus | 아기 문어
+寻宝鼹鼠 | treasure mole | 보물찾기 두더지
+小雪魄罗 | little snow poro | 아기 눈 포로
 沃土 | rich soil | 비옥한 땅
 丰收 | big harvest | 풍작
 牧草 | lush pasture | 목초

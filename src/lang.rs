@@ -564,9 +564,9 @@ mod tests {
     }
 
     /// Texts that are only looked for in the log or on the page of the game, or that get their other half before they are shown.
-    const NOT_SHOWN: [&str; 40] = [
+    const NOT_SHOWN: [&str; 41] = [
         "刚熟", "卖给", "卖给 ", "挖矿：{ate}{place}{found}", " 金币", " 金", "先押 ", "退回 ",
-        "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{catch}（鱼饵花了 {gold} 金币）{rest}", "{}（得 {} 金币）{}", "卖了 ", " 拉上来了", "从 ", " 家偷了 ", " 个",
+        "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{catch}（鱼饵花了 {gold} 金币）{rest}", "{}（得 {} 金币）{}", "卖了 ", "鱼王", " 拉上来了", "从 ", " 家偷了 ", " 个",
         "先给更赚的单", "今天的额度{limit}，{}恢复后交", "小", "一般", "赚头{small}，占 {:.0} 点额度只多赚 {gain:.0} 金币", "领奖励（",
         "全服交了 {}/{} 个，交满后发奖{share}", "买 {count} 份 ", "{}后{}", "再喂", "能收", "{}长大 {}/{}，{detail}", "{}在产房里", "放{}配 ",
         "买母的 ", "买公的 ", "训练 ", "一共偷成 {}。被咬和没偷到的不算", "挖宝大赛：第 {rank} 名{prize}", "下载", "桌面",
@@ -593,7 +593,7 @@ mod tests {
     }
 
     /// Lines of the log and of the pages, with names that nobody has.
-    const LINES: [(&str, &str, &str); 48] = [
+    const LINES: [(&str, &str, &str); 60] = [
         ("买肥料：买了 5 个肥料（25 金币）", "Buy fertilizer: bought fertilizer ×5 (25 gold)", "비료 구매: 비료 5개 구매함(25골드)"),
         ("买动物：买了一只母蚯蚓（27 金币），记得喂饲料", "Buy animal: bought a female earthworm (27 gold), remember to give it feed", "동물 구매: 지렁이 암컷 구매함(27골드), 사료 주는 것 잊지 말기"),
         ("买缺的货（羊毛 ×2，112 金币）：买了 小满 的 2 个羊毛，花了 112 金币", "Buy missing goods (wool ×2, 112 gold): bought wool ×2 from 小满, for 112 gold", "부족한 물건 구매(양털 2개, 112골드): 小满에게서 양털 2개 구매함, 112골드 씀"),
@@ -618,19 +618,20 @@ mod tests {
         ("挖矿：挖了第 6 层，什么也没挖到", "Mining: dug on level 6, found nothing", "채굴: 6층에서 캠, 아무것도 못 캠"),
         ("挖矿：吃了 2 个面包，从第 1 层挖到第 12 层，得 石头 ×30、煤 ×7、58 金币", "Mining: ate bread ×2, from level 1 down to level 12, got stone ×30, coal ×7, 58 gold", "채굴: 빵 2개 먹음, 1층부터 12층까지, 돌 30개, 석탄 7개, 58골드 획득"),
         ("捐博物馆：捐给博物馆：小麦、胡萝卜、番茄 等 5 件", "Donate to the museum: donate to the museum: wheat, carrot, tomato and more, 5 in all", "박물관 기증: 박물관에 기증: 밀, 당근, 토마토 등 5개"),
-        ("换掉赚头小的订单（占 40 点额度，只多赚 12 金币）：这单不做了，下一单 30 分钟后来", "Swap an order that earns little (only 12 gold more for 40 points of the limit): dropped this order, the next one comes in 30 min", "벌이가 적은 주문 교체(한도 40점에 12골드만 더 벎): 이 주문은 그만둠, 다음 주문은 30분 후에 옴"),
+        ("换掉赚头小的订单（占 40 点额度，只多赚 12 金币）：已放弃这一单，下一单 30 分钟后来", "Swap an order that earns little (only 12 gold more for 40 points of the limit): dropped this order, the next one comes in 30 min", "벌이가 적은 주문 교체(한도 40점에 12골드만 더 벎): 이 주문은 그만둠, 다음 주문은 30분 후에 옴"),
         ("求购（鹅绒 ×2，每个 26 金币）：挂出去了：收 2 个鹅绒，一个 26 金币（先押 52 金币）", "Buy request (goose down ×2, 26 gold each): posted: buying goose down ×2, 26 gold each (52 gold as a deposit)", "구매 요청(거위 솜털 2개, 개당 26골드): 올림: 거위 솜털 2개 구매, 개당 26골드(보증금 52골드)"),
         ("潜水：捞到 珍珠 ×1、扇贝壳 ×2，氧气用完了，丢了一半，任务奖金 58 金币，今天还能下水 1 次", "Diving: brought up pearl ×1, scallop shell ×2, the oxygen ran out, half of it was lost, 58 gold for the task, 1 dive left today", "잠수: 진주 1개, 가리비 껍데기 2개 건짐, 산소가 떨어짐, 절반을 잃음, 임무 보상 58골드, 오늘 잠수 1번 남음"),
         ("解锁英雄（ahri）：用 阿狸碎片 4、万能碎片 36 解锁了阿狸", "Unlock heroes (ahri): unlocked Ahri with Ahri shards ×4, wild shards ×36", "영웅 잠금 해제(ahri): 아리 조각 4개, 만능 조각 36개로 아리 잠금 해제"),
-        ("训练宠物：小猫升到 3 级：钓到稀有、史诗、传说的机会多 12%（花了 300 金币）", "Train pet: kitten reached level 3: 12% better chance of rare, epic and legendary fish (for 300 gold)", "펫 훈련: 아기 고양이 레벨 3 달성: 희귀, 영웅, 전설 물고기 확률 12% 증가(300골드 씀)"),
+        ("训练宠物：小猫升到 3 级：钓到稀有、史诗、传说的概率 +12%（花了 300 金币）", "Train pet: kitten reached level 3: 12% better chance of rare, epic and legendary fish (for 300 gold)", "펫 훈련: 아기 고양이 레벨 3 달성: 희귀, 영웅, 전설 물고기 확률 12% 증가(300골드 씀)"),
         ("配种（放豆浆，幼崽多一星）：两只鸡配上了，8 小时后生（花了 40 金币）", "Breed (放豆浆, one more star for the young): chicken pair mated, young after 8h (for 40 gold)", "교배(放豆浆, 새끼 별 하나 추가): 닭 두 마리 교배함, 8시간 후 출산(40골드 씀)"),
         ("领奖励（签到）：签到第 7 天，拿到 小麦 ×5，万能碎片 +3", "Claim reward (check-in): check-in day 7, got wheat ×5, 3 wild shards", "보상 받기(출석): 출석 7일째, 밀 5개 받음, 만능 조각 3개"),
         ("领奖励（本周活动）：丰收节第 2 档：100 金币、金鱼饵 ×2", "Claim reward (event of the week): harvest festival, tier 2: 100 gold, golden bait ×2", "보상 받기(이번 주 이벤트): 수확제 2단계: 100골드, 황금 미끼 2개"),
-        ("施肥：给 1 块地施了肥，这茬催到头了", "Fertilize: fertilized 1 plot, this crop cannot go any faster", "비료 주기: 밭 1칸에 비료 줌, 이 작물은 더 앞당길 수 없음"),
+        ("领奖励（每日许愿）：许愿获得：动物零食 ×2", "Claim reward (daily wish): from the wishing fountain: animal treats ×2", "보상 받기(오늘의 소원): 소원 분수에서 받음: 동물 간식 2개"),
+        ("施肥：给 1 块地施了肥，施肥效果已达上限", "Fertilize: fertilized 1 plot, this crop cannot go any faster", "비료 주기: 밭 1칸에 비료 줌, 이 작물은 더 앞당길 수 없음"),
         ("柯基叼回来", "Brought back by the corgi", "코기가 물어 옴"),
         ("23 个，每个 170 金币", "170 gold each, you have 23", "23개, 개당 170골드"),
         ("1 星，1 小时 40 分后能收，每分钟 0.31 金币", "1 star, ready in 1h 40m, 0.31 gold/min", "별 1개, 1시간 40분 후 완료, 분당 0.31골드"),
-        ("有 0 个，1 个普通虫子做 4 个。钓不到垃圾，鱼更重更值钱", "You have 0, takes common bugs ×1, makes 4. No junk, and fish are heavier and worth more", "0개 있음, 일반 곤충 1개로 4개 만듦. 잡동사니가 안 걸리고, 물고기가 더 무겁고 비쌈"),
+        ("有 0 个，1 个普通虫子做 4 个。不会钓到垃圾，鱼更重更值钱", "You have 0, takes common bugs ×1, makes 4. No junk, and fish are heavier and worth more", "0개 있음, 일반 곤충 1개로 4개 만듦. 잡동사니가 안 걸리고, 물고기가 더 무겁고 비쌈"),
         ("今天还有 1 次，氧气 57 秒，最深能到海草林", "1 left today, 57 s of oxygen, deepest place: kelp forest", "오늘 1번 남음, 산소 57초, 해초 숲까지 갈 수 있음"),
         ("挖宝大赛：挖了 320 下，开了 87 个宝箱（大 9 个，中 26 个，小 52 个），得 372 分，第 2 名", "Treasure contest: 320 digs, opened 87 chests (9 big, 26 medium, 52 small), 372 points, place 2", "보물찾기 대회: 320번 팜, 보물 상자 87개 엶(큰 것 9개, 중간 것 26개, 작은 것 52개), 372점, 2위"),
         ("挖宝大赛：第 2 名，奖 1,200 金币", "Treasure contest: place 2, 1,200 gold as a prize", "보물찾기 대회: 2위, 상금 1,200골드"),
@@ -641,6 +642,17 @@ mod tests {
         ("交订单：今天的订单交满了，明天再来", "Deliver order: no more orders today, try again tomorrow", "주문 납품: 오늘 주문은 다 냈으니 내일 다시"),
         ("挖宝大赛进行中，还剩 5 分 11 秒", "Treasure contest running, 5 min 11 s left", "보물찾기 대회 진행 중, 5분 11초 남음"),
         ("挖宝大赛：挖了 12 下，得 3 分", "Treasure contest: 12 digs, 3 points", "보물찾기 대회: 12번 팜, 3점"),
+        ("大鱼：峡谷河道鱼王 熔岩鲟王 2,200 金币 已到账 350 经验", "Big fish: landed lava sturgeon king, king of the Rift river, for 2,200 gold and 350 XP", "대어: 협곡 강의 왕 용암 철갑상어왕 끌어올림, 2,200골드와 경험치 350"),
+        ("浇水：浇了 9 块地，剩余时间 -20%", "Water: watered 9 plots, 20% less time left", "물주기: 밭 9칸에 물 줌, 남은 시간 20% 감소"),
+        ("喂动物：喂了 3 只（饲料不够，还有没喂上的）", "Feed animals: fed 3 (not enough feed, some are still hungry)", "동물 먹이기: 3마리 먹임(사료가 모자라 못 먹인 동물이 있음)"),
+        ("撤回好友申请 小满：申请撤回了", "Withdraw friend request to 小满: request withdrawn", "친구 신청 취소 小满: 신청 취소함"),
+        ("领奖励（信箱）：领到了 800 金币", "Claim reward (mail): claimed 800 gold", "보상 받기(우편함): 800골드 받음"),
+        ("领奖励（公会）：大订单奖励：131 金币、金鱼饵 ×2", "Claim reward (guild): reward for the big order: 131 gold, golden bait ×2", "보상 받기(길드): 큰 주문 보상: 131골드, 황금 미끼 2개"),
+        ("领奖励（摸 5 次动物）：任务完成：122 金币", "Claim reward (pet animals 5 times): task done: 122 gold", "보상 받기(동물 5번 쓰다듬기): 임무 완료: 122골드"),
+        ("钓鱼：收早了，鱼还没咬钩就吓跑了", "Fishing: too early, the fish fled before it took the bait", "낚시: 너무 이름, 물고기가 미끼를 물기 전에 달아남"),
+        ("撒在生长中的作物上，剩余时间 -30%，最多省 3 小时，每茬限用一次", "Cuts the time left of a growing crop by 30%, at most by 3 hours, once for each crop", "자라는 작물에 뿌리면 남은 시간이 30% 줄어듦. 최대 3시간, 작물마다 한 번"),
+        ("8 级，溜鱼更轻松，3 级起每轮对鱼王造成 2 点伤害", "Level 8, big fish are easier to land. From level 3 on, each round takes 2 points from a king fish", "레벨 8, 대어를 끌어올리기 쉬워짐. 레벨 3부터 왕 물고기의 체력을 한 번에 2씩 깎음"),
+        ("2 级，敲矿石时 4% 概率多掉一个", "Level 2, 4% chance of one more from an ore", "레벨 2, 광석을 캘 때 4% 확률로 하나 더 나옴"),
         ("已更新到 1.4.0", "Updated to 1.4.0", "1.4.0으로 업데이트함"),
     ];
 

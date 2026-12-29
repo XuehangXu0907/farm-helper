@@ -264,6 +264,8 @@
 本周活动 | event of the week | 이번 주 이벤트
 上周活动名次 | ranking of last week's event | 지난주 이벤트 순위
 宠物礼物 | gift from your pet | 펫의 선물
+每日许愿 | daily wish | 오늘의 소원
+镇民补给 | town supplies | 마을 보급품
 信箱 | mail | 우편함
 公会 | guild | 길드
 英雄 | hero | 영웅
@@ -549,6 +551,8 @@
 拒绝加好友 {=} | decline friend {} | 친구 거절 {}
 撤回好友申请 | withdraw friend request | 친구 신청 취소
 撤回好友申请 {=} | withdraw friend request to {} | 친구 신청 취소 {}
+申请撤回了 | request withdrawn | 신청 취소함
+找不到这个邻居 | this neighbor was not found | 이 이웃을 찾을 수 없음
 删好友 {=} | remove friend {} | 친구 삭제 {}
 拉屎 {=} | poop at {} | 똥 싸기 {}
 帮浇水 | water | 물주기

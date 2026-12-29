@@ -4,28 +4,40 @@
 动物产得快 | animals produce faster | 동물이 산물을 빨리 냄
 鱼卖得贵 | fish sell for more | 물고기를 비싸게 팔 수 있음
 订单给钱多 | orders pay more | 주문이 돈을 더 줌
-撒在长着的菜上，剩下的时间少三成，最多省 3 小时，一茬撒一次 | cuts the time left of a growing crop by 30%, at most by 3 hours, once for each crop | 자라는 작물에 뿌리면 남은 시간이 30% 줄어듦. 최대 3시간, 작물마다 한 번
-甩竿时用一个，稀有、史诗、传说的机会多一半 | one for each cast: 50% better chance of rare, epic and legendary fish | 던질 때 하나 사용. 희귀, 영웅, 전설 확률 50% 증가
-喂给动物，好感涨得多，一只一天一次 | animals like you more, once a day for each | 동물에게 주면 호감도가 크게 오름. 한 마리에 하루 한 번
-房子门口两排花 | two rows of flowers at the door | 집 앞의 꽃 두 줄
-立在路边，天黑了会亮 | stands by the road and lights up at night | 길가에 서 있고 어두워지면 켜짐
+撒在生长中的作物上，剩余时间 -{#}%，最多省 {#} 小时，每茬限用一次 | cuts the time left of a growing crop by {}%, at most by {} hours, once for each crop | 자라는 작물에 뿌리면 남은 시간이 {}% 줄어듦. 최대 {}시간, 작물마다 한 번
+甩竿时消耗一个，稀有、史诗、传说概率 +{#}% | one for each cast: {}% better chance of rare, epic and legendary fish | 던질 때 하나 사용. 희귀, 영웅, 전설 확률 {}% 증가
+喂给动物，提升好感，每只每天一次 | animals like you more, once a day for each | 동물에게 주면 호감도가 오름. 한 마리에 하루 한 번
+种在家门口的两排花 | two rows of flowers at the door | 집 앞의 꽃 두 줄
+立在路边，夜晚会亮 | stands by the road and lights up at night | 길가에 서 있고 밤에 켜짐
 摆在海滩边 | stands at the beach | 바닷가에 놓음
-菜地边上转个不停 | keeps turning next to the field | 밭 옆에서 쉬지 않고 돌아감
+立在菜地旁，一直在转 | keeps turning next to the field | 밭 옆에서 쉬지 않고 돌아감
+钓到稀有、史诗、传说的概率 +{#}% | {}% better chance of rare, epic and legendary fish | 희귀, 영웅, 전설 물고기 확률 {}% 증가
+收菜数量 +{#}% | {}% more from each harvest | 수확량 {}% 증가
+每扫一坨屎多得 {#} 袋肥料 | {} more bag(s) of fertilizer for each poop | 똥을 치울 때마다 비료 {}봉지 추가
+每天多钓 {#} 竿 | {} more cast(s) a day | 하루 낚시 {}번 추가
+{#}% 概率扎伤来偷菜的人 | thieves get stung with a chance of {}% | 서리꾼이 찔릴 확률 {}%
+叼回来的东西 +{#}% | brings back {}% more | 물어 오는 것이 {}% 늘어남
+动物双倍产出概率 +{#}% | {}% better chance of double products | 산물이 두 배로 나올 확률 {}% 증가
+鱼的售价 +{#}% | fish sell for {}% more | 물고기 판매가 {}% 증가
+潜水氧气 +{#} 秒 | {} s more oxygen for diving | 잠수 산소 {}초 추가
+敲矿石时 {#}% 概率多掉一个 | {}% chance of one more from an ore | 광석을 캘 때 {}% 확률로 하나 더 나옴
+捡野货时 {#}% 概率多得一个 | {}% chance of one more wild find | 야생 재료를 주울 때 {}% 확률로 하나 더 얻음
+少见的鱼 +{#}%，稀有的鱼 +{#}% | {}% more uncommon and {}% more rare fish | 고급 물고기 {}%, 희귀 물고기 {}% 증가
+不会钓到垃圾，鱼更重更值钱 | no junk, and fish are heavier and worth more | 잡동사니가 안 걸리고, 물고기가 더 무겁고 비쌈
+史诗和传说 +{#}%，鱼王概率提升 | {}% more epic and legendary fish, and king fish come more often | 영웅과 전설 {}% 증가, 왕 물고기가 더 자주 나타남
+收竿时间 +{#} 秒 | {} s more time to reel in | 낚싯대를 거둘 시간 {}초 추가
+溜鱼更轻松，{#} 级起每轮对鱼王造成 {#} 点伤害 | big fish are easier to land. From level {} on, each round takes {} points from a king fish | 대어를 끌어올리기 쉬워짐. 레벨 {}부터 왕 물고기의 체력을 한 번에 {}씩 깎음
+稀有、史诗、传说概率 +{#}% | {}% better chance of rare, epic and legendary fish | 희귀, 영웅, 전설 물고기 확률 {}% 증가
+体力上限 +{#} | energy limit +{} | 최대 체력 +{}
+氧气多 {#} 秒 | {} s more oxygen | 산소 {}초 추가
+
+# The same in entries of the log from before 2026-12-27
 钓到稀有、史诗、传说的机会多 {#}% | {}% better chance of rare, epic and legendary fish | 희귀, 영웅, 전설 물고기 확률 {}% 증가
 收菜多收 {#}% | {}% more from each harvest | 수확량 {}% 증가
 扫一坨屎多得 {#} 袋肥料 | {} more bag(s) of fertilizer for each poop | 똥을 치울 때마다 비료 {}봉지 추가
-每天多钓 {#} 竿 | {} more cast(s) a day | 하루 낚시 {}번 추가
 来偷菜的人有 {#}% 的机会被扎 | thieves get stung with a chance of {}% | 서리꾼이 찔릴 확률 {}%
 叼回来的东西多 {#}% | brings back {}% more | 물어 오는 것이 {}% 늘어남
 动物产双份的机会多 {#}% | {}% better chance of double products | 산물이 두 배로 나올 확률 {}% 증가
-少见的鱼多八成，稀有的多三成 | 80% more uncommon and 30% more rare fish | 고급 물고기 80%, 희귀 물고기 30% 증가
-钓不到垃圾，鱼更重更值钱 | no junk, and fish are heavier and worth more | 잡동사니가 안 걸리고, 물고기가 더 무겁고 비쌈
-史诗和传说多八成，鱼王更容易来 | 80% more epic and legendary fish, and king fish come more easily | 영웅과 전설 80% 증가, 왕 물고기가 더 잘 나타남
-咬钩后能多等 {#} 秒 | {} s more time after a bite | 입질 뒤 {}초 더 여유
-溜鱼更好拉，3 级起鱼王一轮扣两下 | big fish are easier to land. From level 3 on, each round counts twice for king fish | 대어를 끌어올리기 쉬워짐. 레벨 3부터 왕 물고기는 한 번에 두 칸씩 줄어듦
-稀有、史诗、传说多 {#}% | {}% more rare, epic and legendary fish | 희귀, 영웅, 전설 물고기 {}% 증가
-体力上限 +{#} | energy limit +{} | 최대 체력 +{}
-氧气多 {#} 秒 | {} s more oxygen | 산소 {}초 추가
 
 # Daily tasks
 交 {#} 张订单 | deliver {} order(s) | 주문 {}건 납품
@@ -33,6 +45,7 @@
 捡 {#} 样野货 | gather {} wild find(s) | 야생 재료 {}개 줍기
 收 {#} 份牧场产物 | collect {} ranch product(s) | 목장 산물 {}개 거두기
 钓 {#} 条鱼 | catch {} fish | 물고기 {}마리 낚기
+摸 {#} 次动物 | pet animals {} times | 동물 {}번 쓰다듬기
 抓到 {#} 只虫 | catch {} bug(s) | 곤충 {}마리 잡기
 做好 {#} 样加工品 | make {} goods | 가공품 {}개 만들기
 收 {#} 个菜 | harvest {} crop(s) | 작물 {}개 수확
@@ -42,6 +55,7 @@
 收了 {} | got {} | {} 거둠
 升到 {#} 级，奖励 {#} 金币 | reached level {}, {} gold as a reward | 레벨 {} 달성, 보상 {}골드
 这茬催到头了 | this crop cannot go any faster | 이 작물은 더 앞당길 수 없음
+施肥效果已达上限 | this crop cannot go any faster | 이 작물은 더 앞당길 수 없음
 升到 {#} 级 | reached level {} | 레벨 {} 달성
 开了第 {#} 块地 | opened plot {} | {}번째 밭 개간함
 种下 {#} 块{} | planted {2} on {1} plot(s) | {1}칸에 {2} 심음
@@ -50,6 +64,7 @@
 快了两成 | 20% faster | 20% 빨라짐
 给 {#} 块地施了肥 | fertilized {} plot(s) | 밭 {}칸에 비료 줌
 快了三成 | 30% faster | 30% 빨라짐
+剩余时间 -{#}% | {}% less time left | 남은 시간 {}% 감소
 捡到一个{} | found a(n) {} | {} 주움
 扫了 {#} 坨 | swept up {} | {}덩이 치움
 得到{} | got {} | {} 얻음
@@ -100,6 +115,7 @@
 交了{}的加工单 | delivered the workshop order for {} | {} 가공 주문을 납품함
 拿到 {#} 金币 | got {} gold | {}골드 받음
 这单不做了 | dropped this order | 이 주문은 그만둠
+已放弃这一单 | dropped this order | 이 주문은 그만둠
 下一单 {#} 分钟后来 | the next one comes in {} min | 다음 주문은 {}분 후에 옴
 装好一箱{} | loaded a crate of {} | {} 한 상자 실음
 船长付了 {#} 金币 | the captain paid {} gold | 선장이 {}골드 지급
@@ -111,6 +127,8 @@
 
 # Animals and pets
 喂了 {#} 只 | fed {} | {}마리 먹임
+饲料不够 | not enough feed | 사료가 모자람
+饲料不够，还有没喂上的 | not enough feed, some are still hungry | 사료가 모자라 못 먹인 동물이 있음
 喂了 {#} 份零食 | gave {} treat(s) | 간식 {}개 줌
 摸了 {#} 只 | petted {} | {}마리 쓰다듬음
 摸了摸{} | petted {} | {} 쓰다듬음
@@ -148,6 +166,8 @@
 
 # Fishing
 收晚了 | too late | 너무 늦음
+收早了 | too early | 너무 이름
+鱼还没咬钩就吓跑了 | the fish fled before it took the bait | 물고기가 미끼를 물기 전에 달아남
 鱼把饵吃了跑了 | the fish took the bait and got away | 물고기가 미끼만 먹고 달아남
 这一竿已经收过了 | this cast was already reeled in | 이미 거둔 낚시임
 钓上来一个{}…… | pulled up a(n) {}… | {} 낚음…
@@ -165,11 +185,15 @@
 {} {} {#} kg | {} {} {} kg | {} {} {} kg
 {}鱼王 {} | {2}, king of the {1} | {}의 왕 {}
 {}鱼王 {} 拉上来了 | landed {2}, king of the {1} | {}의 왕 {} 끌어올림
+{}鱼王 {} {#} 金币 已到账 {#} 经验 | landed {2}, king of the {1}, for {3} gold and {4} XP | {}의 왕 {} 끌어올림, {}골드와 경험치 {}
 完成悬赏 | bounty done | 현상금 달성
 
 # Rewards
 任务完成 | task done | 임무 완료
 领到了 | claimed | 받음
+领到了 {#} 金币 | claimed {} gold | {}골드 받음
+大订单奖励 | reward for the big order | 큰 주문 보상
+许愿获得 | from the wishing fountain | 소원 분수에서 받음
 签到第 {#} 天 | check-in day {} | 출석 {}일째
 拿到 {} | got {} | {} 받음
 {}第 {#} 档 | {}, tier {} | {} {}단계

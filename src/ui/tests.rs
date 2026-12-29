@@ -227,10 +227,10 @@ fn game() -> (Value, Value) {
             {"id": "wheat", "name": "小麦", "today": 1}, {"id": "carrot", "name": "胡萝卜", "today": 1}],
         "crops": [{"id": "wheat", "name": "小麦", "level": 1, "minutes": 10, "yield": 2, "seed": 1}, {"id": "carrot", "name": "胡萝卜", "level": 1, "minutes": 30, "yield": 3, "seed": 2}],
         "recipes": [{"id": "honey_jelly", "name": "蜜糖果冻", "level": 3, "minutes": 40, "price": 30, "needs": {"egg": 2, "goose_down": 9}}],
-        "pets": [{"id": "cat", "name": "小猫", "desc": "钓到稀有、史诗、传说的机会多 4%", "level": 3, "price": 200}],
-        "supplies": [{"id": "treat", "name": "动物零食", "price": 8, "pack": 5, "level": 3, "desc": "喂给动物，好感涨得多，一只一天一次"},
-            {"id": "compost", "name": "肥料", "price": 5, "pack": 5, "level": 1, "desc": "撒在长着的菜上，剩下的时间少三成，一茬撒一次"}],
-        "fishing": {"baits": [{"id": "crumbs", "name": "面团饵", "src": "bread", "need": 1, "makes": 5, "desc": "钓不到垃圾，鱼更重更值钱"}], "bait_src": {"bread": "面包"}},
+        "pets": [{"id": "cat", "name": "小猫", "desc": "钓到稀有、史诗、传说的概率 +4%", "level": 3, "price": 200}],
+        "supplies": [{"id": "treat", "name": "动物零食", "price": 8, "pack": 5, "level": 3, "desc": "喂给动物，提升好感，每只每天一次"},
+            {"id": "compost", "name": "肥料", "price": 5, "pack": 5, "level": 1, "desc": "撒在生长中的作物上，剩余时间 -30%，每茬限用一次"}],
+        "fishing": {"baits": [{"id": "crumbs", "name": "面团饵", "src": "bread", "need": 1, "makes": 5, "desc": "不会钓到垃圾，鱼更重更值钱"}], "bait_src": {"bread": "面包"}},
         "animals": [{"id": "hen", "name": "鸡", "level": 1, "price": 5, "hours": 2, "product": "egg", "count": 1, "feed": 1}, {"id": "cow", "name": "奶牛", "level": 8, "price": 5, "hours": 2, "product": "egg", "count": 1, "feed": 1}]});
     (game, catalog)
 }
@@ -502,7 +502,7 @@ fn breaks_lines_where_a_reader_expects_it() {
             for (text, lines) in window.paragraphs() {
                 let wrong = lines[1..].iter().find(|line| line.starts_with([' ', '，', '。', '、', '：', '；', '）']));
                 assert_eq!(wrong, None, "{text} on {page} at width {width}");
-                assert!(!text.contains("撒在长着的菜上") || lines.len() == 2, "the buttons squeeze it at width {width}: {lines:?}");
+                assert!(!text.contains("撒在生长中的作物上") || lines.len() == 2, "the buttons squeeze it at width {width}: {lines:?}");
             }
         }
     }
@@ -1237,7 +1237,7 @@ fn foreign(text: &str) -> String {
         ("一个名字特别特别长长到一行里怎么也放不下的邻居", "Neighbor with a name too long for a line"),
         ("一座名字特别特别长长到一行里怎么也放不下的农场", "Farm with a name much too long for a line"),
         ("名字特别特别长的金色魄罗", "金色魄罗"),
-        ("撒在长着的菜上，剩下的时间少三成，一茬撒一次", "撒在长着的菜上，剩下的时间少三成，最多省 3 小时，一茬撒一次"),
+        ("撒在生长中的作物上，剩余时间 -30%，每茬限用一次", "撒在生长中的作物上，剩余时间 -30%，最多省 3 小时，每茬限用一次"),
         ("甲的农场", "Farm of Abe"), ("丙的农场", "Farm of Cat"), ("甲", "Abe"), ("乙", "Bob"), ("丙", "Cat"), ("丁", "Dan"), ("戊", "Eve"),
         ("小满", "Fay"),
     ];

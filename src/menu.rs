@@ -221,6 +221,14 @@ pub fn rewards(game: &Value, catalog: &Value) -> Vec<Request> {
     if number(&me["pet_gifts"]) > 0 {
         claim("宠物礼物", json!({"action": "pet_gift"}));
     }
+    // The fountain of the town grants a wish every day, its town hall gives something every week.
+    let town = &game["town"];
+    if is_true(&town["wish"]) && list(&town["done"]).any(|work| work == "square") {
+        claim("每日许愿", json!({"action": "town_wish"}));
+    }
+    if is_true(&town["supply"]) {
+        claim("镇民补给", json!({"action": "town_supply"}));
+    }
     if number(&game["mail"]["gifts"]) > 0 {
         let body = json!({"op": "claim"});
         found.push(Request { name: "领奖励（信箱）".into(), route: "/mail", body });
@@ -1152,6 +1160,14 @@ mod tests {
         assert_eq!(actions(&found), ["task_claim", "claim"]);
         assert_eq!(found[0].body["i"], 1);
         assert!(rewards(&json!({"me": {}}), &catalog()).is_empty());
+    }
+
+    #[test]
+    fn claims_what_the_town_gives_for_free() {
+        let claimed = |town: Value| actions(&rewards(&json!({"me": {}, "town": town}), &catalog())).join(" ");
+        assert_eq!(claimed(json!({"done": ["square", "hall"], "wish": true, "supply": true})), "town_wish town_supply");
+        assert_eq!(claimed(json!({"done": ["square", "hall"], "wish": false, "supply": false})), "", "both were claimed already");
+        assert_eq!(claimed(json!({"done": [], "wish": true, "supply": false})), "", "there is no fountain yet");
     }
 
     #[test]
