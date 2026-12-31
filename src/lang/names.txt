@@ -568,6 +568,9 @@
 表里杀缭乱 | Perfect Execution | 무결처형
 藏宝图 | treasure map | 보물 지도
 海盗金币 | pirate coin | 해적 금화
+湖怪鳞 | lake monster scale | 호수 괴물 비늘
+海怪牙 | sea monster tooth | 바다 괴물 이빨
+魄罗绒毛 | poro fluff | 포로 솜털
 万能碎片 | wild shard | 만능 조각
 
 # Champions

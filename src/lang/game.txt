@@ -195,6 +195,9 @@
 
 # Rewards
 任务完成 | task done | 임무 완료
+换到{} | got {} | {} 받음
+红叉标在农场里了 | a red cross marks the place on the farm | 농장에 붉은 X 표시가 생김
+挖出一箱东西 | dug up a chest | 상자를 파냄
 领到了 | claimed | 받음
 领到了 {#} 金币 | claimed {} gold | {}골드 받음
 大订单奖励 | reward for the big order | 큰 주문 보상

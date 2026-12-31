@@ -27,7 +27,7 @@ const EVERY_PAGE: [&str; 16] = [
     "设置",
 ];
 /// Each switch with the setting that it must change.
-const SWITCHES: [(&str, &str); 45] = [
+const SWITCHES: [(&str, &str); 46] = [
     ("收获", "harvest"), ("播种", "plant"), ("浇水", "water"), ("施肥", "fertilize"), ("买肥料", "buy_fertilizer"),
     ("先种订单缺的菜", "plant_for_orders"), ("开新地", "buy_plots"), ("采集和打扫", "gather"), ("抓虫", "bugs"),
     ("照看动物", "tend_animals"), ("喂零食", "treats"), ("买动物、扩栏位", "buy_animals"), ("换更好的动物", "swap_animals"),
@@ -36,7 +36,7 @@ const SWITCHES: [(&str, &str); 45] = [
     ("卖给求购的人", "sell_wanted"), ("交公会订单", "club"),
     ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("海钓大赛", "sea_contest"),
     ("挖矿", "mine"),
-    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"), ("城镇日常", "towns"),
+    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"), ("买藏宝图去挖", "maps"), ("城镇日常", "towns"),
     ("自动打峡谷", "wild"), ("每个英雄都通关", "wild_heroes"),
     ("偷菜", "steal"), ("帮邻居浇水", "help"), ("自动加好友", "friends"), ("给好友拉屎", "poop"),
     ("领奖励", "claim_rewards"), ("凑每日任务的货", "tasks"), ("捐给博物馆", "donate"), ("买升级", "upgrade"),
@@ -478,7 +478,7 @@ fn the_overview_shows_the_whole_farm() {
 #[test]
 fn every_part_of_the_farm_has_a_place_on_one_page() {
     let (game, catalog) = game();
-    let mut parts: Vec<&str> = crate::menu::sections(&game, &catalog, &wheat()).iter().map(|s| s.title).chain(["挖宝", THEFTS, BALANCE, EARNINGS, SPENDING, AMOUNTS, CHANGES, NOTICES]).collect();
+    let mut parts: Vec<&str> = crate::menu::sections(&game, &catalog, &wheat()).iter().map(|s| s.title).chain([THEFTS, BALANCE, EARNINGS, SPENDING, AMOUNTS, CHANGES, NOTICES]).collect();
     let mut shown: Vec<&str> = PAGES.iter().flat_map(|(_, sides)| sides.iter().copied().flatten()).map(|Part(title, _)| *title).collect();
     (parts.sort_unstable(), shown.sort_unstable());
     assert_eq!(shown, parts);

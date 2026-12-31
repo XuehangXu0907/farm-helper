@@ -564,14 +564,14 @@ mod tests {
     }
 
     /// Texts that are only looked for in the log or on the page of the game, or that get their other half before they are shown.
-    const NOT_SHOWN: [&str; 48] = [
+    const NOT_SHOWN: [&str; 52] = [
         "刚熟", "卖给", "卖给 ", "挖矿：{ate}{place}{found}", " 金币", " 金", "先押 ", "退回 ",
         "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{catch}（鱼饵花了 {gold} 金币）{rest}", "{}（得 {} 金币）{}", "卖了 ", "鱼王", " 拉上来了", "从 ", " 家偷了 ", " 个",
         "先给更赚的单", "今天的额度{limit}，{}恢复后交", "小", "一般", "赚头{small}，占 {:.0} 点额度只多赚 {gain:.0} 金币", "领奖励（",
         "全服交了 {}/{} 个，交满后发奖{share}", "买 {count} 份 ", "{}后{}", "再喂", "能收", "{}长大 {}/{}，{detail}", "{}在产房里", "放{}配 ",
         "用{hero}打赢{level}{won}，用时 {time}", "用{hero}在{level}坚持了 {time}{won}", "，通关的英雄 {won}/{}", "用{hero}打{level}", "{RIFT}：结算了没打完的一局{}",
         "买母的 ", "买公的 ", "训练 ", "一共偷成 {}。被咬和没偷到的不算", "挖宝大赛：第 {rank} 名{prize}", "下载", "桌面",
-        "农场暂时连不上", "托子的小警察农场 · ",
+        "农场暂时连不上", "托子的小警察农场 · ", "徽记", "{coin}换（{goods}）", "{price} 枚{token}换 1 张，有 {owned} 枚", "先用 {price} 枚{token}换寻宝鼹鼠，有 {owned} 枚",
     ];
 
     #[test]
@@ -595,7 +595,7 @@ mod tests {
     }
 
     /// Lines of the log and of the pages, with names that nobody has.
-    const LINES: [(&str, &str, &str); 78] = [
+    const LINES: [(&str, &str, &str); 86] = [
         ("镇民委托（莫甘娜）：莫甘娜给了你 91 金币、24 经验；莫甘娜送了你肥料 ×3", "Errand (Morgana): Morgana gave you 91 gold, 24 XP; Morgana gave you fertilizer ×3", "마을 의뢰(모르가나): 모르가나에게서 91골드 받음, 경험치 24; 모르가나에게서 비료 3개 받음"),
         ("镇民：跟 9 个人说了话，送了 洋葱 ×5、小麦 ×4，好感 +31，得 拉克丝碎片 ×1、肥料 ×3", "Townspeople: talked to 9 people, gave onion ×5, wheat ×4, 31 more affection, got Lux shards ×1, fertilizer ×3", "마을 사람: 9명과 이야기함, 양파 5개, 밀 4개 선물함, 호감도 +31, 럭스 조각 1개, 비료 3개 획득"),
         ("好感 7，再有 5 点送艾克碎片 ×1。喜欢南瓜", "Affection 7, Ekko shards ×1 for 5 more. Likes pumpkin", "호감도 7, 5점 더 모으면 에코 조각 1개. 호박 좋아함"),
@@ -674,6 +674,14 @@ mod tests {
         ("正在用盖伦打白银，已经 5 分钟", "Garen is fighting on Silver, for 5 min so far", "가렌으로 실버 전투 중, 5분째"),
         ("21/21 个通关，还差 盖伦、易", "21/21 have won, still missing: Garen, Master Yi", "21/21명 승리, 남은 영웅: 가렌, 마스터 이"),
         ("21 个都通关了", "All 21 have won", "21명 모두 승리"),
+        ("徽记换（藏宝图）：换到藏宝图", "Mark shop (treasure map): got treasure map", "표식 교환(보물 지도): 보물 지도 받음"),
+        ("海盗金币换（藏宝图）：换到藏宝图", "Trade pirate coins (treasure map): got treasure map", "해적 금화 교환(보물 지도): 보물 지도 받음"),
+        ("海盗金币换（寻宝鼹鼠）：换到寻宝鼹鼠", "Trade pirate coins (treasure mole): got treasure mole", "해적 금화 교환(보물찾기 두더지): 보물찾기 두더지 받음"),
+        ("先用 20 枚海盗金币换寻宝鼹鼠，有 2 枚", "First 20 pirate coins for the treasure mole, you have 2", "먼저 해적 금화 20개로 보물찾기 두더지 교환, 2개 있음"),
+        ("敲矿石时 2% 概率多掉一个，要 海盗金币 2/20", "2% chance of one more from an ore, needs pirate coin 2/20", "광석을 캘 때 2% 확률로 하나 더 나옴, 필요: 해적 금화 2/20"),
+        ("藏宝图：红叉标在农场里了", "Treasure map: a red cross marks the place on the farm", "보물 지도: 농장에 붉은 X 표시가 생김"),
+        ("藏宝图：挖出一箱东西：738 金币、红宝石 ×1、黑珍珠 ×1、珍珠 ×1、金蛋 ×1、肥料 ×5、金鱼饵 ×5", "Treasure map: dug up a chest: 738 gold, ruby ×1, black pearl ×1, pearl ×1, golden egg ×1, fertilizer ×5, golden bait ×5", "보물 지도: 상자를 파냄: 738골드, 루비 1개, 흑진주 1개, 진주 1개, 황금알 1개, 비료 5개, 황금 미끼 5개"),
+        ("15 枚徽记换 1 张，有 105 枚，这周已经换完。5 枚海盗金币换 1 张，有 2 枚", "1 for 15 marks, you have 105, all taken for this week. 1 for 5 pirate coins, you have 2", "표식 15개로 1장 교환, 105개 있음, 이번 주는 모두 교환함. 해적 금화 5개로 1장 교환, 2개 있음"),
     ];
 
     #[test]

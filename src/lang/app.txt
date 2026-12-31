@@ -28,7 +28,7 @@
 配种 | breed | 교배
 有稀有产物就放进去升一星，没用的幼崽送走 | adds a rare product for one more star, and gives away young that are of no use | 희귀 산물이 있으면 넣어 별 하나를 올리고, 쓸모없는 새끼는 보냄
 换宠物和训练 | switch and train pets | 펫 교체와 훈련
-钓鱼、收菜、打扫时换上有用的 | the one that helps comes along for fishing, harvesting and cleaning | 낚시, 수확, 청소 때 도움 되는 펫으로 교체
+钓鱼、收菜、打扫、挖矿时换上有用的 | the one that helps comes along for fishing, harvesting, cleaning and mining | 낚시, 수확, 청소, 채굴 때 도움 되는 펫으로 교체
 机器空着就做 | keep machines busy | 기계가 비면 바로 만들기
 先做订单要的和面包，再做最赚的 | first bread and what orders need, then what pays best | 주문에 필요한 것과 빵 먼저, 그다음 가장 많이 버는 것
 做好了就收 | collect finished goods | 완성되면 바로 거두기
@@ -63,6 +63,10 @@
 在后台打开网页真的去潜 | really dives on the farm page in the background | 백그라운드에서 농장 웹페이지를 열어 실제로 잠수
 挖宝大赛 | treasure contest | 보물찾기 대회
 每天一场，挖到第一个宝箱就有参与奖，马上回来，不争名次。最后一分钟再去挖大宝箱，挖满 3 铲拿 1 枚海盗金币。在岛上时不收菜不偷菜 | once a day. The first chest is enough for the prize for taking part, so the app goes home then and does not compete for a place. For the last minute it comes back to the big chest, where 3 strikes bring 1 pirate coin. No harvesting or stealing while it is on the island | 하루 한 번. 첫 상자를 찾으면 참가상을 받을 수 있어 바로 돌아오고, 순위는 노리지 않음. 마지막 1분에 다시 가서 큰 보물 상자를 3번 파고 해적 금화 1개를 받음. 섬에 있는 동안 수확과 서리는 안 함
+买藏宝图去挖 | buy treasure maps and dig | 보물 지도 사서 파기
+每周用徽记换 {#} 张，海盗金币够了也换 | {} a week for marks, and one more whenever there are enough pirate coins | 표식으로 매주 {}장, 해적 금화가 모이면 또 한 장 교환
+挖矿和换宠物都开着时，先攒海盗金币换寻宝鼹鼠，带它挖矿赚得更多 | with mining and switching pets on, the pirate coins go to the treasure mole first, which earns more when it comes along into the mine | 채굴과 펫 교체를 켜 두면 해적 금화는 먼저 보물찾기 두더지에 쓰고, 채굴에 데려가 더 많이 벎
+换来就打开，去农场里的红叉挖出金币和宝石 | opens it at once and digs up gold and gems at the red cross on the farm | 받자마자 펼쳐서 농장의 붉은 X 표시에서 골드와 보석을 파냄
 自动打峡谷 | play Rift Frenzy | 협곡 광란 자동 전투
 在后台打开网页真的去打，不显示画面，几乎不占 CPU，内存约 {#} MB | really plays on the farm page in the background, without a picture. That takes hardly any processor time and about {} MB of memory | 백그라운드에서 농장 웹페이지를 열어 실제로 싸움. 화면은 그리지 않아 CPU는 거의 안 쓰고 메모리는 약 {} MB 씀
 用阿卡丽打青铜，把当天的金币和徽记领满，一局约 {#} 分钟 | Akali plays Bronze until the gold and the marks of the day are full, about {} minutes a battle | 아칼리로 브론즈를 돌며 그날의 골드와 표식을 모두 받음. 한 판에 약 {}분
@@ -184,6 +188,22 @@
 大 {#} 个 | {} big | 큰 것 {}개
 中 {#} 个 | {} medium | 중간 것 {}개
 小 {#} 个 | {} small | 작은 것 {}개
+{#} 枚徽记换 {#} 张 | {2} for {1} marks | 표식 {1}개로 {2}장 교환
+{#} 枚海盗金币换 {#} 张 | {2} for {1} pirate coins | 해적 금화 {1}개로 {2}장 교환
+有 {#} 枚 | you have {} | {}개 있음
+海盗金币换 | trade pirate coins | 해적 금화 교환
+换一张 | trade for one | 한 장 교환
+先用 {#} 枚海盗金币换寻宝鼹鼠 | first {} pirate coins for the treasure mole | 먼저 해적 금화 {}개로 보물찾기 두더지 교환
+换鼹鼠 | trade for the mole | 두더지로 교환
+{}换 | trade {} | {} 교환
+兑换 | trade | 교환
+要 {} | needs {} | 필요: {}
+有 {#} 张 | you have {} | {}장 있음
+还没打开 | not opened yet | 아직 펼치지 않음
+打开 | open | 펼치기
+红叉在农场里 | the red cross is on the farm | 농장에 붉은 X 표시가 있음
+还没挖 | not dug up yet | 아직 파지 않음
+去挖 | dig | 파기
 得 {#} 分 | {} points | {}점
 {#} 分 | {} points | {}점
 奖 {#} 金币 | {} gold as a prize | 상금 {}골드

@@ -117,6 +117,8 @@ pub struct Config {
     pub sea_contest: bool,
     /// The daily contest on the island. The app only wants the prize that everybody gets for taking part.
     pub treasure: bool,
+    /// Trades marks and pirate coins for treasure maps, and digs where they lead.
+    pub maps: bool,
     pub upgrade: bool,
     pub buy_plots: bool,
     pub claim_rewards: bool,
@@ -201,6 +203,7 @@ impl Default for Config {
             contest: false,
             sea_contest: false,
             treasure: false,
+            maps: false,
             upgrade: false,
             buy_plots: false,
             claim_rewards: false,
@@ -1655,6 +1658,7 @@ impl Bot {
         let ores = lock(&self.state).catalog["ores"].clone();
         while mine::energy(mine) > 0 && self.config().mine && !self.paused() && self.quiet_for(LEAVE_TIME) {
             let Some(step) = mine::next_step(&self.floors, mine, &ores) else { break };
+            self.bring_pet(menu::text(&step["action"]))?;
             let here = menu::number(&mine["floor"]);
             let goal = match menu::text(&step["action"]) {
                 "mine_enter" => menu::number(&step["floor"]),
@@ -2771,6 +2775,43 @@ mod tests {
     }
 
     #[test]
+    fn turns_marks_into_a_treasure_map_and_digs_it_up_at_once() {
+        let me = json!({"level": 9, "plots": [], "stats": {"earned": 1000}, "items": {"rift_mark": 20}, "wild": {"buys": {}}, "dig_x": null});
+        let farm = Mutex::new(json!({"ok": true, "me": me, "catalog": {"items": {}, "wild": {"level": 5, "token": "rift_mark", "shop": [{"id": "treasure_map", "cost": 15, "week": 1}]}}}));
+        let server = game(move |_, body| {
+            let mut farm = farm.lock().unwrap();
+            let me = &mut farm["me"];
+            let msg = match menu::text(&body["action"]) {
+                "wild_shop" => {
+                    (me["items"], me["wild"]["buys"]) = (json!({"rift_mark": 5, "treasure_map": 1}), json!({"treasure_map": 1}));
+                    "换到藏宝图"
+                }
+                "map_open" => {
+                    (me["items"]["treasure_map"], me["dig_x"]) = (json!(0), json!(0));
+                    "红叉标在农场里了"
+                }
+                "map_dig" => {
+                    (me["dig_x"], me["stats"]["earned"]) = (Value::Null, json!(1738));
+                    "挖出一箱东西：738 金币、红宝石 ×1、肥料 ×5"
+                }
+                _ => return farm.clone(),
+            };
+            json!({"ok": true, "msg": msg, "state": *farm})
+        });
+        let _ = std::fs::remove_file(log_file(153));
+        let config = read_config(&json!({"farm_url": format!("{FARM_PREFIX}test"), "maps": true}).to_string()).unwrap();
+        let shared: State = Arc::new(Mutex::new(Shared { slot: 153, config, ..Default::default() }));
+        let mut bot = Bot { server, ..Bot::new(shared.clone()).unwrap() };
+        let game = bot.api("", None).unwrap();
+        bot.apply(&game);
+        bot.do_jobs(game, 0).unwrap();
+        let _ = std::fs::remove_file(log_file(153));
+        let log: Vec<String> = lock(&shared).log.iter().rev().map(|entry| entry.split_once('|').unwrap().1.to_owned()).collect();
+        assert_eq!(log, ["徽记换（藏宝图）：换到藏宝图", "藏宝图：红叉标在农场里了", "藏宝图：挖出一箱东西：738 金币、红宝石 ×1、肥料 ×5"]);
+        assert_eq!(lock(&shared).incomes.iter().map(|income| (income.group, income.gold)).collect::<Vec<_>>(), [("藏宝图", 738)]);
+    }
+
+    #[test]
     fn writes_down_all_that_came_in() {
         // The farm with the gold it earned, the part of it from other players, its level, and what lies on the stall.
         let state = |earned: i64, players: i64, level: i64, scarabs: i64| {
@@ -3678,16 +3719,26 @@ mod tests {
         let day_end = now().ceil() + 1000.0;
         let (host, (seen, asked)) = (Arc::new(Mutex::new((shaft, day_end))), channel());
         let game_host = host.clone();
+        let pet = Mutex::new("cat".to_owned());
         let server = game(move |_, body| {
             let (shaft, day_end) = &mut *game_host.lock().unwrap();
-            let answer = if body.is_null() { Ok(json!([])) } else { shaft.answer(body) };
+            let mut pet = pet.lock().unwrap();
+            let answer = match body["pet"].as_str() {
+                _ if body.is_null() => Ok(json!([])),
+                Some(next) => {
+                    *pet = next.to_owned();
+                    Ok(json!([]))
+                }
+                None => shaft.answer(body),
+            };
             if !body.is_null() {
                 let place = body["floor"].as_i64().or(body["cell"].as_i64()).map(|place| format!(" {place}")).unwrap_or_default();
                 let _ = seen.send(menu::text(&body["action"]).replace("mine_", "") + &place);
             }
             let names = json!({"amethyst": {"name": "紫水晶"}, "coal": {"name": "煤"}});
             let catalog = json!({"ores": mine::tests::ores(), "items": names, "mine_food": {"bread": 5}});
-            let me = json!({"plots": [], "level": 9, "mine": shaft.mine, "barn": {"bread": 1}});
+            let pets = json!([{"id": "cat", "level": 3}, {"id": "gold_mole", "level": 1}]);
+            let me = json!({"plots": [], "level": 9, "mine": shaft.mine, "barn": {"bread": 1}, "pet": *pet, "pets": pets});
             let state = json!({"now": now(), "day_end": *day_end, "catalog": catalog, "me": me});
             match answer {
                 _ if body.is_null() => state,
@@ -3749,6 +3800,20 @@ mod tests {
         assert_eq!(entries(&bot), ["挖矿：吃了 1 个面包，挖了第 1 层，得 煤 ×7"]);
         assert_eq!(asked.try_iter().map(|step| step.split(' ').next().unwrap().to_owned()).filter(|step| step != "hit").collect::<Vec<_>>(), ["eat", "enter", "leave"]);
         let _ = std::fs::remove_file(log_file(110));
+    }
+
+    #[test]
+    fn takes_the_pet_that_finds_more_ore_along() {
+        for (slot, pets, steps) in [(154, true, ["use_pet", "enter 1", "hit 1", "hit 0", "leave"].to_vec()), (155, false, ["enter 1", "hit 1", "hit 0", "leave"].to_vec())] {
+            let mut shaft = Shaft::new(3, 2, 1, 1);
+            shaft.lay(1, &[("gem", 3), ("gem", 3), ("stone", 1)]);
+            let (mut bot, _host, asked) = miner(slot, shaft);
+            lock(&bot.state).config.pets = pets;
+            bot.check().unwrap();
+            assert_eq!(asked.try_iter().collect::<Vec<_>>(), steps);
+            assert_eq!(lock(&bot.state).pet, if pets { "gold_mole" } else { "cat" });
+            let _ = std::fs::remove_file(log_file(slot));
+        }
     }
 
     #[test]

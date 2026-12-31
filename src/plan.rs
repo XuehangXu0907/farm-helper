@@ -37,6 +37,9 @@ const OVEN_ROUNDS: i64 = 2; // Wheat for so many loaves is kept growing for each
 const CANNOT_WAIT: f64 = 1.1;
 const TASK_MARGIN: f64 = 120.0; // A task has to be done this many seconds before the day ends
 pub const BREAD: &str = "bread"; // Made whenever no order needs something else
+const MAP: &str = "treasure_map";
+/// A pet that finds more ore.
+pub const MOLE: &str = "gold_mole";
 
 #[derive(Clone, Copy)]
 pub struct Want<'a> {
@@ -240,6 +243,7 @@ pub fn best_pet(action: &str) -> Option<&'static str> {
         "harvest" => Some("corgi"),
         "poop_clean" => Some("dung_beetle"),
         "collect" => Some("dragon"),
+        "mine_enter" | "mine_hit" => Some(MOLE),
         _ => None,
     }
 }
@@ -267,6 +271,62 @@ fn training(me: &Value) -> Option<(i64, Request)> {
     let open = |s: &&Value| gain(s) > 0.0 && number(&s["level"]) < number(&s["max"]) && number(&s["need"]) <= number(&me["level"]);
     let stat = list(&me["gym"]["stats"]).filter(open).min_by(|a, b| days(a).total_cmp(&days(b)))?;
     Some((number(&stat["price"]), act("健身", json!({"action": "gym_train", "stat": stat["id"]}))))
+}
+
+/// Trades something that the contests give for these goods.
+pub fn at_the_stall(coin: &str, goods: &str, id: &str) -> Request {
+    act(format!("{coin}换（{goods}）"), json!({"action": "swap", "id": id, "count": 1}))
+}
+
+/// Something that the farm gets for marks or pirate coins.
+pub struct Trade {
+    /// What it takes, how many of them, and how many the farm has.
+    pub token: &'static str,
+    pub price: i64,
+    pub owned: i64,
+    /// The rift has only so many a week.
+    pub sold_out: bool,
+    /// This brings the mole. The others bring a map.
+    pub is_mole: bool,
+    request: Request,
+}
+
+/// What marks and pirate coins are for. The rift has only one map a week, so it comes first.
+pub fn treasure_trades(me: &Value, catalog: &Value, config: &Config) -> Vec<Trade> {
+    let (rift, items) = (&catalog["wild"], &me["items"]);
+    let marks = list(&rift["shop"]).find(|goods| goods["id"] == MAP && number(&me["level"]) >= number(&rift["level"])).map(|goods| Trade {
+        token: "徽记",
+        price: number(&goods["cost"]),
+        owned: number(&items[text(&rift["token"])]),
+        sold_out: goods["week"].as_i64().is_some_and(|week| number(&me["wild"]["buys"][MAP]) >= week),
+        is_mole: false,
+        request: act("徽记换（藏宝图）", json!({"action": "wild_shop", "id": MAP})),
+    });
+    // The mole costs as much as four maps and finds more ore from then on, which soon brings more than they would.
+    let has_mole = list(&me["pets"]).any(|pet| pet["id"] == MOLE && number(&pet["level"]) > 0);
+    let is_mole = config.mine && config.pets && !has_mole && list(&catalog["swap"]["list"]).any(|goods| goods["id"] == MOLE);
+    let (id, goods) = if is_mole { (MOLE, "寻宝鼹鼠") } else { (MAP, "藏宝图") };
+    let price = list(&catalog["swap"]["list"]).find(|goods| goods["id"] == id).and_then(|goods| needs(&goods["need"]).next());
+    let coins = price.map(|(coin, price)| Trade {
+        token: "海盗金币",
+        price,
+        owned: number(&items[coin]),
+        sold_out: false,
+        is_mole,
+        request: at_the_stall("海盗金币", goods, id),
+    });
+    marks.into_iter().chain(coins).collect()
+}
+
+/// The next step to the gold of a treasure map: digs at the red cross, opens a map, or trades something for one or for the mole.
+pub fn treasure_step(me: &Value, catalog: &Value, config: &Config) -> Option<Request> {
+    if !me["dig_x"].is_null() {
+        return Some(act("藏宝图", json!({"action": "map_dig"})));
+    }
+    if number(&me["items"][MAP]) > 0 {
+        return Some(act("藏宝图", json!({"action": "map_open"})));
+    }
+    treasure_trades(me, catalog, config).into_iter().find(|trade| !trade.sold_out && trade.owned >= trade.price).map(|trade| trade.request)
 }
 
 /// Everything except planting, in the order it should happen.
@@ -373,6 +433,9 @@ pub fn automatic(game: &Value, catalog: &Value, config: &Config) -> Vec<Request>
         if list(&me["poops"]).count() > 0 {
             todo.push(act("打扫", json!({"action": "poop_clean", "id": "all"})));
         }
+    }
+    if config.maps {
+        todo.extend(treasure_step(me, catalog, config));
     }
     // Everything else pays off sooner.
     if config.gym && todo.is_empty() {
@@ -1981,6 +2044,50 @@ mod tests {
         let mut busy = me(new);
         busy["forage"] = json!({"spawns": [{"kind": "forage", "slot": 1}]});
         assert_eq!(act(90_000, busy), [""], "the rest comes first");
+    }
+
+    #[test]
+    fn gets_a_treasure_map_opens_it_and_digs() {
+        let shop = json!([{"id": "hshard", "cost": 4, "week": 10}, {"id": "treasure_map", "cost": 15, "week": 1}]);
+        let stall = json!([{"id": "hshard", "any": 3}, {"id": "boss_bait", "need": {"ev_lake": 5}}, {"id": "treasure_map", "need": {"ev_dig": 5}}]);
+        let catalog = json!({"wild": {"level": 5, "token": "rift_mark", "shop": shop}, "swap": {"list": stall}});
+        let steps = |on: bool, level: i64, bought: i64, items: Value, cross: Value| {
+            let me = json!({"level": level, "items": items, "wild": {"buys": {"treasure_map": bought}}, "dig_x": cross});
+            let config: Config = serde_json::from_value(json!({"maps": on})).unwrap();
+            automatic(&json!({"me": me}), &catalog, &config).into_iter().map(|request| request.body).collect::<Vec<_>>()
+        };
+        let next = |level: i64, bought: i64, items: Value, cross: Value| steps(true, level, bought, items, cross);
+        let (rich, none) = (json!({"rift_mark": 15, "ev_dig": 5}), Value::Null);
+        let (marks, coins) = (json!({"action": "wild_shop", "id": "treasure_map"}), json!({"action": "swap", "id": "treasure_map", "count": 1}));
+        assert_eq!(next(5, 0, rich.clone(), none.clone()), [marks], "that shop has only one a week, so it comes first");
+        assert_eq!(next(5, 1, rich.clone(), none.clone()), [coins.clone()]);
+        assert_eq!(next(4, 0, rich.clone(), none.clone()), [coins], "the rift opens at level 5");
+        assert!(next(5, 0, json!({"rift_mark": 14, "ev_dig": 4}), none.clone()).is_empty());
+        assert_eq!(next(5, 0, json!({"rift_mark": 15, "treasure_map": 1}), none.clone()), [json!({"action": "map_open"})], "one after the other");
+        assert_eq!(next(5, 0, json!({"rift_mark": 15, "treasure_map": 1}), json!(0)), [json!({"action": "map_dig"})], "0 is a place, too");
+        assert!(steps(false, 5, 0, rich.clone(), json!(0)).is_empty(), "only while the switch is on");
+        let config: Config = serde_json::from_value(json!({"maps": true})).unwrap();
+        assert!(automatic(&json!({"me": {"level": 9, "items": rich}}), &json!({}), &config).is_empty(), "an older game");
+    }
+
+    #[test]
+    fn saves_pirate_coins_for_the_pet_that_finds_more_ore() {
+        let stall = json!([{"id": "treasure_map", "need": {"ev_dig": 5}}, {"id": "gold_mole", "kind": "pet", "need": {"ev_dig": 20}}]);
+        let shop = json!([{"id": "treasure_map", "cost": 15, "week": 1}]);
+        let catalog = json!({"wild": {"level": 5, "token": "rift_mark", "shop": shop}, "swap": {"list": stall}});
+        let next = |off: &str, coins: i64, marks: i64, mole: i64| {
+            let me = json!({"level": 9, "items": {"ev_dig": coins, "rift_mark": marks}, "pets": [{"id": "gold_mole", "level": mole}]});
+            let on = |switch: &str| switch != off;
+            let config: Config = serde_json::from_value(json!({"maps": true, "mine": on("mine"), "pets": on("pets")})).unwrap();
+            automatic(&json!({"me": me}), &catalog, &config).into_iter().map(|request| request.body).collect::<Vec<_>>()
+        };
+        let trade = |id: &str| json!({"action": "swap", "id": id, "count": 1});
+        assert!(next("", 19, 0, 0).is_empty(), "the coins of four maps bring more as this pet");
+        assert_eq!(next("", 20, 0, 0), [trade("gold_mole")]);
+        assert_eq!(next("", 5, 0, 1), [trade("treasure_map")], "the farm has it");
+        assert_eq!(next("mine", 5, 0, 0), [trade("treasure_map")], "nobody digs");
+        assert_eq!(next("pets", 5, 0, 0), [trade("treasure_map")], "it would not come along");
+        assert_eq!(next("", 19, 15, 0), [json!({"action": "wild_shop", "id": "treasure_map"})], "marks buy no pets");
     }
 
     /// Geese bring 110 gold a day, raptors 148, or 224 with omelets.

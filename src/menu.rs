@@ -438,6 +438,7 @@ pub fn sections(game: &Value, catalog: &Value, config: &Config) -> Vec<Section> 
         section("鱼饵", lister.baits()),
         section("矿洞", lister.mine()),
         section("潜水", lister.dive()),
+        section("挖宝", lister.maps()),
         section(RIFT, lister.rift()),
         section("峡谷强化", lister.rift_upgrades()),
         section("徽记商店", lister.rift_shop()),
@@ -1082,6 +1083,26 @@ impl Lister<'_> {
         rows
     }
 
+    /// The treasure maps, with a button for the next step to the gold of one.
+    fn maps(&self) -> Vec<Row> {
+        let price = |trade: plan::Trade| {
+            let (price, token, owned) = (trade.price, trade.token, grouped(trade.owned));
+            let what = if trade.is_mole { format!("先用 {price} 枚{token}换寻宝鼹鼠，有 {owned} 枚") } else { format!("{price} 枚{token}换 1 张，有 {owned} 枚") };
+            if trade.sold_out { what + "，这周已经换完" } else { what }
+        };
+        let (detail, choice) = match plan::treasure_step(self.me, self.catalog, self.config) {
+            Some(step) if step.body["action"] == "map_dig" => ("红叉在农场里，还没挖".to_owned(), Some(can(Auto::Maps, "去挖", step))),
+            Some(step) if step.body["action"] == "map_open" => {
+                (format!("有 {} 张，还没打开", number(&self.me["items"]["treasure_map"])), Some(can(Auto::Maps, "打开", step)))
+            }
+            step => {
+                let prices: Vec<String> = plan::treasure_trades(self.me, self.catalog, self.config).into_iter().map(price).collect();
+                (prices.join("。"), step.map(|step| ask(if step.body["id"] == plan::MOLE { "换鼹鼠" } else { "换一张" }, step)))
+            }
+        };
+        if detail.is_empty() { vec![] } else { vec![row("藏宝图", detail, choice.into_iter().collect())] }
+    }
+
     /// What the farm has reached in this mode, if the game has it and the farm may play. Then also the rules.
     fn rift_open(&self) -> Option<(&Value, &Value)> {
         let (rift, rules) = (&self.me["wild"], &self.catalog["wild"]);
@@ -1267,9 +1288,18 @@ impl Lister<'_> {
         for pet in list(&self.catalog["pets"]) {
             let mine = list(&self.me["pets"]).find(|p| p["id"] == pet["id"]).unwrap_or(&Value::Null);
             let request = |name: &str, action: &str| act(name, json!({"action": action, "pet": pet["id"]}));
+            // Some cost what the contests give instead of gold.
+            let trade = list(&self.catalog["swap"]["list"]).find(|goods| goods["id"] == pet["id"]).and_then(|goods| needs(&goods["need"]).next());
+            let trade = trade.map(|(coin, price)| {
+                let name = list(&self.catalog["props"]).find(|prop| prop["id"] == **coin).map_or(coin.as_str(), |prop| text(&prop["name"]));
+                (name, number(&self.me["items"][coin]), price)
+            });
             let mut choices = Vec::new();
             if number(&mine["level"]) < 1 {
-                choices.push(self.buy("", number(&pet["price"]), number(&pet["level"]), request("领养宠物", "buy_pet")));
+                choices.push(match trade {
+                    Some((coin, owned, price)) => when(owned >= price, ask("兑换", plan::at_the_stall(coin, text(&pet["name"]), text(&pet["id"])))),
+                    None => self.buy("", number(&pet["price"]), number(&pet["level"]), request("领养宠物", "buy_pet")),
+                });
             } else {
                 let follows = self.me["pet"] == pet["id"];
                 choices.push(if follows { cannot("跟着你") } else { option("带上", request("带宠物", "use_pet")) });
@@ -1279,9 +1309,10 @@ impl Lister<'_> {
                     choices.push(when(allowed, train));
                 }
             }
-            let detail = match number(&mine["level"]) {
-                0 => text(&pet["desc"]).to_owned(),
-                level => format!("{level} 级，{}", text(&mine["desc"])),
+            let detail = match (number(&mine["level"]), trade) {
+                (0, Some((coin, owned, price))) => format!("{}，要 {coin} {owned}/{price}", text(&pet["desc"])),
+                (0, None) => text(&pet["desc"]).to_owned(),
+                (level, _) => format!("{level} 级，{}", text(&mine["desc"])),
             };
             let owned = number(&mine["level"]) > 0;
             let fold = if owned { Fold::Never } else { Fold::Impossible };
@@ -1482,6 +1513,55 @@ mod tests {
             format!("{}{}：{}{}", if row.is_folded() { "*" } else { "" }, row.name, row.detail, if labels.is_empty() { String::new() } else { format!(" [{}{}]", labels.join(", "), if gray { " –" } else { "" }) })
         };
         found.rows.into_iter().map(line).collect()
+    }
+
+    #[test]
+    fn lists_the_treasure_maps_with_the_next_step() {
+        let map = |more: Value| [json!({"id": "treasure_map", "kind": "prop", "n": 1, "name": "藏宝图"}), more].iter().flat_map(|part| part.as_object().unwrap().clone()).collect::<Value>();
+        let catalog = json!({"items": [], "wild": {"level": 5, "token": "rift_mark", "shop": [map(json!({"cost": 15, "week": 1}))]}, "swap": {"list": [map(json!({"need": {"ev_dig": 5}}))]}});
+        let game = |items: Value, bought: i64, cross: Value| json!({"me": {"level": 19, "items": items, "wild": {"buys": {"treasure_map": bought}}, "dig_x": cross}});
+        let maps = |items: Value, bought: i64, cross: Value| lines(&game(items, bought, cross), &catalog, &Config::default(), "挖宝");
+        assert_eq!(maps(json!({"rift_mark": 1200, "ev_dig": 2}), 0, Value::Null), ["藏宝图：15 枚徽记换 1 张，有 1,200 枚。5 枚海盗金币换 1 张，有 2 枚 [换一张]"]);
+        assert_eq!(maps(json!({"rift_mark": 105, "ev_dig": 2}), 1, Value::Null), ["藏宝图：15 枚徽记换 1 张，有 105 枚，这周已经换完。5 枚海盗金币换 1 张，有 2 枚"]);
+        assert_eq!(maps(json!({"rift_mark": 105, "treasure_map": 2}), 0, Value::Null), ["藏宝图：有 2 张，还没打开 [打开]"]);
+        assert_eq!(maps(json!({"treasure_map": 1}), 0, json!(0)), ["藏宝图：红叉在农场里，还没挖 [去挖]"]);
+        assert!(lines(&json!({"me": {}}), &json!({}), &Config::default(), "挖宝").is_empty(), "an older game");
+        // Who digs in the mine gets the pet that finds more ore before any map for coins.
+        let digs = Config { mine: true, pets: true, ..Default::default() };
+        let mut with_mole = catalog.clone();
+        with_mole["swap"]["list"].as_array_mut().unwrap().push(json!({"id": "gold_mole", "kind": "pet", "name": "寻宝鼹鼠", "need": {"ev_dig": 20}}));
+        let saving = |coins: i64| lines(&game(json!({"rift_mark": 105, "ev_dig": coins}), 1, Value::Null), &with_mole, &digs, "挖宝");
+        assert_eq!(saving(19), ["藏宝图：15 枚徽记换 1 张，有 105 枚，这周已经换完。先用 20 枚海盗金币换寻宝鼹鼠，有 19 枚"]);
+        assert_eq!(saving(20), ["藏宝图：15 枚徽记换 1 张，有 105 枚，这周已经换完。先用 20 枚海盗金币换寻宝鼹鼠，有 20 枚 [换鼹鼠]"]);
+        // Marks and coins are spent, so that button asks again. The other two only bring something.
+        let button = |items: Value, cross: Value| {
+            let rows = sections(&game(items, 0, cross), &catalog, &Config::default()).into_iter().find(|s| s.title == "挖宝").unwrap().rows;
+            (rows[0].choices[0].kind == Kind::Spend, text(&rows[0].choices[0].request.as_ref().unwrap().body["action"]).to_owned())
+        };
+        assert_eq!(button(json!({"rift_mark": 15}), Value::Null), (true, "wild_shop".into()));
+        assert_eq!(button(json!({"ev_dig": 5}), Value::Null), (true, "swap".into()));
+        assert_eq!(button(json!({"treasure_map": 1}), Value::Null), (false, "map_open".into()));
+        assert_eq!(button(json!({}), json!(3)), (false, "map_dig".into()));
+    }
+
+    #[test]
+    fn some_pets_cost_what_the_contests_give_and_no_gold() {
+        let pet = |id: &str, name: &str, price: i64, coin: &str| json!({"id": id, "name": name, "price": price, "level": 1, "desc": "敲矿石时 2% 概率多掉一个", "swap": coin});
+        let catalog = json!({
+            "items": [], "props": [{"id": "ev_dig", "name": "海盗金币"}],
+            "pets": [pet("cat", "小猫", 200, ""), pet("gold_mole", "寻宝鼹鼠", 835, "ev_dig")],
+            "swap": {"list": [{"id": "gold_mole", "kind": "pet", "need": {"ev_dig": 20}}]},
+        });
+        let game = |coins: i64, level: i64| json!({"gold": 90_000, "me": {"level": 9, "items": {"ev_dig": coins}, "pets": [{"id": "gold_mole", "level": level, "desc": "敲矿石时 2% 概率多掉一个"}]}});
+        let pets = |coins: i64, level: i64| lines(&game(coins, level), &catalog, &Config::default(), "宠物");
+        let cat = "小猫：敲矿石时 2% 概率多掉一个 [200 金币]";
+        assert_eq!(pets(2, 0), [cat, "*寻宝鼹鼠：敲矿石时 2% 概率多掉一个，要 海盗金币 2/20 [兑换 –]"]);
+        assert_eq!(pets(20, 0), [cat, "寻宝鼹鼠：敲矿石时 2% 概率多掉一个，要 海盗金币 20/20 [兑换]"]);
+        assert_eq!(pets(20, 1), [cat, "寻宝鼹鼠：1 级，敲矿石时 2% 概率多掉一个 [带上]"]);
+        let rows = sections(&game(20, 0), &catalog, &Config::default()).into_iter().find(|s| s.title == "宠物").unwrap().rows;
+        let request = rows[1].choices[0].request.as_ref().unwrap();
+        assert_eq!((request.name.as_str(), &request.body), ("海盗金币换（寻宝鼹鼠）", &json!({"action": "swap", "id": "gold_mole", "count": 1})));
+        assert!(rows[1].choices[0].kind == Kind::Spend);
     }
 
     #[test]
