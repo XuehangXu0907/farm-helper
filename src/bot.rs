@@ -5,15 +5,20 @@ use crate::costs::{self, Cost};
 use crate::income::{self, Count, Income};
 use crate::dive::{self, Prices};
 use crate::eta;
+use crate::folk::{self, Errand, Stroll, Tale, Thing, Visit};
 use crate::friends;
 use crate::home;
 use crate::land;
-use crate::menu::{self, Place, Request, Section};
+use crate::menu::{self, Place, Request, Section, RIFT};
 use crate::mine;
+use crate::news::News;
 use crate::plan;
 use crate::sail::{self, Move};
 use crate::thefts::Theft;
-use crate::treasure::{prize, Hunt, Step};
+use crate::treasure::{self, prize, Hunt, Step, AHEAD};
+use crate::update;
+use crate::wild::{self, Fighter};
+use crate::zaun;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -26,7 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const MAX_FARMS: usize = 6; // Each one asks the game for news twice a minute
-const GAME: &str = "https://tuoz1bot.com";
+pub const GAME: &str = "https://tuoz1bot.com";
 const FARM_PREFIX: &str = "https://tuoz1bot.com/farm/";
 const CHECK_SECONDS: u64 = 30; // Average time between checks
 /// The shortest and the longest time between two looks at a neighbor, in seconds. Shorter than the protection, so every
@@ -59,7 +64,6 @@ const BOAT_REST: f64 = 120.0; // and then works for this many seconds before the
 const REFUSALS: u32 = 5; // In a row. A boat may set off between a look and a cast, and landing a big fish leaves the arena
 const ARENA_SHORE: (f64, f64) = (400.0, 440.0); // Where the player stands in the contest arena, at the end of the path from the gate
 const ARENA_POND: (i64, i64) = (400, 396); // Water in front of it that counts as the pond
-const AHEAD: f64 = 30.0; // Everything else ends this many seconds before a treasure contest, so the first dig is in time
 const NO_CHANGE: f64 = 120.0; // No new version takes over this many seconds before it
 const FISHING_TIME: f64 = 100.0; // One cast can take this long, because a big fish has to be landed
 const PATIENCE: Duration = Duration::from_secs(20); // For an answer of the game
@@ -70,16 +74,25 @@ const MEAL_TIME: f64 = 8.0; // How much longer a trip takes for each bread, whic
 const LEAVE_TIME: f64 = 5.0; // The mine is left this many seconds before something else is due
 const BUGS_TIME: f64 = 45.0; // The same for catching bugs
 const DIVE_TIME: f64 = 100.0; // And for a dive
+const BATTLE_MARGIN: f64 = 90.0; // A battle ends this many seconds before a contest
 const LONG_TRIP: Duration = Duration::from_secs(8); // The farm gets its turn after a trip that took longer
 const JOB_ROUNDS: usize = 4; // Collected goods complete orders, which bring rewards, and so on
 const ABANDONED: Duration = Duration::from_secs(600); // Nobody is digging when the mine did not change for this long
 const KEPT_ENTRIES: usize = 200; // How much of the log the window can show
+/// Why the game does not answer: its author starts it anew with every update, several times on some days.
+const AWAY: &str = "游戏在更新";
+const NOT_READY: &str = "农场暂时连不上"; // What the game itself says shortly after that
+const WORKS: &str = "运行中";
 /// Ends the log of a farm that was removed. The next farm may use the same file.
 const REMOVED: &str = "已移除这个农场";
 /// The choice of a crop that leaves it to the app: whatever earns most in a minute.
 pub const AUTO_CROP: &str = "auto";
 const REFUSED_WAIT: Duration = Duration::from_secs(10 * 60); // Before repeating a refused automatic request
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const ERRAND_WAIT: Duration = Duration::from_secs(60 * 60); // Before anything in the towns is tried again
+const WORD: &str = "folk_talk "; // A visit to the one whose name follows, among what is not tried again soon
+const WALK_TIME: f64 = 60.0; // Seconds without a theft or a contest that a walk through a town needs
+const WORD_TIME: f64 = 5.0; // And a word with somebody there
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -146,6 +159,8 @@ pub struct Config {
     pub poop: bool,
     /// Says yes to people who want to be friends, and asks others.
     pub friends: bool,
+    /// Does errands for the people of the towns, talks to them, gives them something small, and plays the games of 祖安.
+    pub towns: bool,
     /// Whom the app does not ask to be friends any more. After its own request this is when it was sent, in Unix seconds,
     /// and 0 when there is nothing to take back.
     pub asked: BTreeMap<String, i64>,
@@ -157,6 +172,10 @@ pub struct Config {
     pub breed: bool,
     pub bugs: bool,
     pub dive: bool,
+    /// Fights battles for the rewards of each day.
+    pub wild: bool,
+    /// Lets every hero win once.
+    pub wild_heroes: bool,
     /// The switches that were on before the player turned all of them at once.
     pub chosen: Option<BTreeSet<String>>,
     /// The player has read that better animals are possible now.
@@ -208,6 +227,7 @@ impl Default for Config {
             help: false,
             poop: false,
             friends: false,
+            towns: false,
             asked: BTreeMap::new(),
             not_friends: BTreeSet::new(),
             mine: false,
@@ -215,6 +235,8 @@ impl Default for Config {
             breed: false,
             bugs: false,
             dive: false,
+            wild: false,
+            wild_heroes: false,
             chosen: None,
             raptor_notice_read: false,
             crop: AUTO_CROP.into(),
@@ -288,6 +310,8 @@ pub struct Shared {
     pub contest: String,
     /// What the game tells about the next and the last treasure contest.
     pub treasure: Value,
+    /// The hero and the difficulty of the battle that the app fights now, and when it began.
+    pub battle: Option<(String, i64)>,
     pub upgrades: String,
     /// What a plot, a machine and a pen usually earn in a minute.
     pub income: String,
@@ -316,6 +340,10 @@ pub struct Shared {
     pub requests: VecDeque<Request>,
     /// The game's fixed lists, because not every reply repeats them.
     pub catalog: Value,
+    /// What is new in the game. All farms share it.
+    pub news: News,
+    /// A new version waits for a good moment, so no battle begins that would hold it up.
+    pub update_waits: bool,
     /// A new version wants to take over, so nothing new starts.
     pub leaving: bool,
     /// The worker has noticed that, and nothing of its own is under way.
@@ -424,13 +452,13 @@ fn remember(file: &Path) -> (VecDeque<String>, Vec<Theft>, Vec<Cost>, Vec<Income
 }
 
 /// Starts to look after one farm. It stops when the returned sender is dropped.
-pub fn start(slot: usize, config: Result<Config, String>, hello: String) -> (State, Sender<()>) {
+pub fn start(slot: usize, config: Result<Config, String>, hello: String, news: News) -> (State, Sender<()>) {
     let (config, status) = match config {
         Ok(config) => (config, "启动中…".to_owned()),
         Err(error) => (Config::default(), format!("出错：{error}")),
     };
     let (log, thefts, costs, incomes) = remember(&log_file(slot));
-    let state: State = Arc::new(Mutex::new(Shared { slot, config, status, log, thefts, costs, incomes, ..Default::default() }));
+    let state: State = Arc::new(Mutex::new(Shared { slot, config, status, log, thefts, costs, incomes, news, ..Default::default() }));
     let (wake, wake_rx) = channel();
     let worker = state.clone();
     std::thread::spawn(move || match Bot::new(worker.clone()) {
@@ -445,7 +473,7 @@ pub fn now() -> f64 {
 }
 
 /// A number from `least` to `most` that varies each time.
-fn between(least: f64, most: f64) -> f64 {
+pub fn between(least: f64, most: f64) -> f64 {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     least + (most - least) * f64::from(nanos / 100 % 1000) / 999.0
 }
@@ -605,8 +633,9 @@ pub struct Bot {
     actions: u64,
     /// Only the contest matters now: no farm work and no stealing.
     in_contest: bool,
-    /// The mine as last seen with someone in it, and since when it looks like that.
-    dug: Option<(Value, Instant)>,
+    /// The mine as last seen with someone in it, and since when it looks like that. Without a time, this is where a trip of the
+    /// app itself was cut off.
+    dug: Option<(Value, Option<Instant>)>,
     /// The floors of the mine that were seen on this day of the game.
     floors: mine::Floors,
     /// When the fishing contest begins, if the app takes part in it.
@@ -615,10 +644,12 @@ pub struct Bot {
     contest_from: f64,
     /// What the game took for the bait of the last cast.
     bait: i64,
-    /// When the treasure contest begins and ends.
-    treasure: Option<(f64, f64)>,
-    /// The contest that is finished for this farm, by its start, and the one whose winners are not known yet.
-    hunted: Option<f64>,
+    /// When the treasure contest begins, when its last minute begins, and when it ends.
+    treasure: Option<[f64; 3]>,
+    /// The contest where this farm was already, by its start, and whether it is done with it. If not, it comes back for the big
+    /// chest of the last minute.
+    hunted: Option<(f64, bool)>,
+    /// The contest whose winners are not known yet.
     result_due: Option<f64>,
     /// Automatic requests the game refused, and when to try them again.
     refused: HashMap<String, Instant>,
@@ -631,6 +662,15 @@ pub struct Bot {
     pooped: (f64, HashSet<String>),
     /// The app leaves no poop by itself before this.
     next_poop: Instant,
+    fighter: Fighter,
+    /// The battle that is over, and that the log does not know yet.
+    fought: Option<wild::Ended>,
+    /// The game does not answer because of an update.
+    away: bool,
+    /// How many announcements the player had not opened when the app read them last. Before that, there are fewer than none.
+    unseen: i64,
+    /// Whether something fills the screen of the player. Tests decide that themselves.
+    screen_taken: fn() -> bool,
 }
 
 impl Bot {
@@ -639,7 +679,7 @@ impl Bot {
         let agent = ureq::AgentBuilder::new()
             .tls_connector(Arc::new(tls))
             .build();
-        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, in_contest: false, dug: None, floors: Default::default(), contest_start: None, contest_from: 0.0, bait: 0, treasure: None, hunted: None, result_due: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now(), pooped: Default::default(), next_poop: Instant::now() })
+        Ok(Self { state, agent, server: GAME.into(), scans: HashMap::new(), attempted: HashSet::new(), paused_until: None, fight_cast: None, left_to_player: None, clock_ahead: 0.0, check_again: false, actions: 0, in_contest: false, dug: None, floors: Default::default(), contest_start: None, contest_from: 0.0, bait: 0, treasure: None, hunted: None, result_due: None, refused: HashMap::new(), next_steal: 0.0, round: Round::default(), next_stroll: Instant::now(), pooped: Default::default(), next_poop: Instant::now(), fighter: Fighter::default(), fought: None, away: false, unseen: -1, screen_taken: update::full_screen })
     }
 
     /// `hello` is the first entry in the log.
@@ -656,17 +696,20 @@ impl Bot {
             }
             let due = Instant::now() >= next_check;
             if due && !self.paused() && !self.config().farm_url.is_empty() {
-                lock(&self.state).status = "检查中…".into();
+                let before = std::mem::replace(&mut lock(&self.state).status, "检查中…".into());
                 self.run_requests();
                 let result = self.check();
                 self.run_requests();
-                if let Err(error) = &result {
-                    self.log(&format!("出错：{error}"));
-                }
-                lock(&self.state).status = match result {
-                    Ok(()) => "运行中".into(),
+                let status = match result {
+                    Ok(()) => WORKS.into(),
+                    Err(error) if error == AWAY => format!("{AWAY}，稍后自动继续"),
                     Err(error) => format!("出错：{error}"),
                 };
+                // An update can take several checks, but the log tells about it once.
+                if status != WORKS && (status != before || !status.starts_with(AWAY)) {
+                    self.log(&status);
+                }
+                lock(&self.state).status = status;
             }
             if due {
                 let jitter = (now() * 1000.0) as u64 % 12;
@@ -695,10 +738,26 @@ impl Bot {
     }
 
     /// Whether a new version wants to take over. Then the window learns that nothing is under way here.
-    fn makes_way(&self) -> bool {
+    fn makes_way(&mut self) -> bool {
+        loop {
+            let leaving = lock(&self.state).leaving;
+            if leaving {
+                self.leave_battle();
+            }
+            if self.answers(leaving) {
+                return leaving;
+            }
+        }
+    }
+
+    /// Tells the window whether this farm is at rest, unless the window has changed its mind meanwhile.
+    fn answers(&self, leaving: bool) -> bool {
         let mut state = lock(&self.state);
-        state.resting = state.leaving;
-        state.leaving
+        let holds = state.leaving == leaving;
+        if holds {
+            state.resting = leaving;
+        }
+        holds
     }
 
     /// The game asked for a break.
@@ -822,7 +881,17 @@ impl Bot {
         };
         let status = response.status();
         let received = now();
-        let reply: Value = response.into_json().map_err(|_| format!("游戏回复异常（HTTP {status}）"))?;
+        let reply = response.into_json::<Value>().map_err(|_| format!("游戏回复异常（HTTP {status}）"));
+        // First there is only the web server, and then the game itself tells that it is not ready.
+        if (502..=504).contains(&status) || reply.as_ref().is_ok_and(|reply| message(reply).contains(NOT_READY)) {
+            self.away = true;
+            return Err(AWAY.into());
+        }
+        if std::mem::take(&mut self.away) {
+            self.unseen = -1;
+            lock(&self.state).news.look_soon();
+        }
+        let reply = reply?;
         if let Some(time) = reply["now"].as_f64() {
             self.clock_ahead = time - (sent + received) / 2.0;
         }
@@ -852,6 +921,22 @@ impl Bot {
 
     fn is_refused(&self, key: &str) -> bool {
         self.refused.get(key).is_some_and(|until| Instant::now() < *until)
+    }
+
+    /// Does one of several small things that share an entry in the log. `None` means that the game refused it, which has an
+    /// entry of its own.
+    fn act_quietly(&mut self, name: &str, body: Value) -> Result<Option<Value>, String> {
+        let reply = self.api("/act", Some(body))?;
+        self.apply(&reply["state"]);
+        pause(800, 1500);
+        let done = is_true(&reply["ok"]);
+        if done {
+            self.actions += 1;
+        } else {
+            self.log(&format!("{name}：{}", message(&reply)));
+        }
+        self.steal_on_time();
+        Ok(done.then_some(reply))
     }
 
     fn act(&mut self, name: &str, body: Value) -> Result<Value, String> {
@@ -907,6 +992,7 @@ impl Bot {
         }
         if game["catalog"]["items"].is_object() || game["catalog"]["items"].is_array() {
             shared.catalog = game["catalog"].clone();
+            shared.news.offer(menu::text(&game["ver"]["catalog"]), &shared.catalog);
         }
         let before = shared.count;
         shared.count = Count::read(&game["me"]).unwrap_or(before);
@@ -941,10 +1027,13 @@ impl Bot {
                 }
             };
         }
-        if let Some(start) = game["dig"]["start"].as_f64() {
+        if let Some([start, last_minute, _]) = treasure::times(&game["dig"], &shared.catalog["dig"]) {
             let time = game["now"].as_f64().unwrap_or_else(now);
-            if shared.config.treasure && (start - NO_CHANGE..start).contains(&time) {
+            let soon = |from: f64| shared.config.treasure && (from - NO_CHANGE..from).contains(&time);
+            if soon(start) {
                 shared.contest = "挖宝大赛马上开始".into();
+            } else if soon(last_minute) && self.hunted == Some((start, false)) {
+                shared.contest = "大宝箱马上出来".into();
             }
             shared.treasure = game["dig"].clone();
         }
@@ -976,6 +1065,8 @@ impl Bot {
     }
 
     fn check(&mut self) -> Result<(), String> {
+        // Before the look at the farm, which then shows what the battle brought.
+        self.fought = self.fought.take().or_else(|| self.fighter.ended(false));
         let game = self.api("", None)?;
         if !game["me"].is_object() {
             return Err(message(&game).to_owned());
@@ -983,9 +1074,11 @@ impl Bot {
         self.apply(&game);
         self.notice_day(&game);
         let treasure = &game["dig"];
-        self.treasure = treasure["start"].as_f64().zip(treasure["end"].as_f64());
+        self.treasure = treasure::times(treasure, &lock(&self.state).catalog["dig"]);
         self.tell_result(&treasure["last"]);
+        self.tell_battle(&game);
         if self.called() {
+            self.leave_battle();
             return self.hunt_treasure(treasure);
         }
         let spot = plan::fishing_spot(&game, &game["catalog"]["spots"]).map(|(id, bounty)| (id.to_owned(), bounty));
@@ -1006,8 +1099,11 @@ impl Bot {
             && self.game_time() < contest["end"].as_f64().unwrap_or(0.0) - LAST_CAST
             && !blocked;
         if self.in_contest {
+            self.leave_battle();
             return self.fish_contest(&me, contest, BOAT_PATIENCE);
         }
+        self.read_notices(&game);
+        let battle = self.fight(&game);
         let contest_on = is_true(&contest["on"]);
         let seen = self.actions;
         // One problem should not stop the other jobs.
@@ -1022,8 +1118,11 @@ impl Bot {
         let upgrade = self.upgrade_farm(&me);
         let neighbors = self.watch_neighbors();
         let friends = self.stroll(&game);
-        let done = plot.and(farm).and(jobs).and(upgrade).and(neighbors).and(friends);
-        if self.called() {
+        let started = Instant::now();
+        let town = self.help_in_town(&game, seen);
+        let games = self.play_in_zaun(&game);
+        let done = battle.and(plot).and(farm).and(jobs).and(upgrade).and(neighbors).and(friends).and(town).and(games);
+        if self.called() || started.elapsed() > LONG_TRIP {
             self.check_again = true;
             return done;
         }
@@ -1048,6 +1147,16 @@ impl Bot {
         done.and(trips_done).and(fish)
     }
 
+    /// Reads the announcements at the start, after an update, and when there is one more that the player has not opened.
+    fn read_notices(&mut self, game: &Value) {
+        let Some(unseen) = game["notice"]["unseen"].as_i64() else { return };
+        if unseen > self.unseen {
+            let Ok(reply) = self.api("/notice", None) else { return };
+            lock(&self.state).news.announce(&reply["notices"]);
+        }
+        self.unseen = unseen;
+    }
+
     /// Sends one request and logs the answer. Returns whether the game accepted it.
     fn send(&mut self, request: &Request) -> Result<bool, String> {
         self.bring_pet(menu::text(&request.body["action"]))?;
@@ -1069,6 +1178,9 @@ impl Bot {
                 "/help" => self.help(&request),
                 "/poop" => self.poop(&request),
                 "/friend" => self.send(&request).map(|done| if done { self.settle(&request, true) }),
+                "/errand" => self.errand(&request),
+                "/folk" => self.look_around(&request),
+                "/play" => self.play(&request),
                 _ => self.send(&request).map(drop),
             };
             // It stays in the list until now, so the window shows it as busy.
@@ -1234,7 +1346,7 @@ impl Bot {
             return Ok(());
         }
         // Contests have prizes for other players, so the app stays out of them.
-        if contest_near || me["casts_left"].as_i64().unwrap_or(0) < 1 {
+        if contest_near || me["casts_left"].as_i64().unwrap_or(0) < 1 || self.enters_battle(me) {
             return Ok(());
         }
         if self.next_theft().is_some_and(|(_, at)| at - self.game_time() < BUSY_BEFORE_STEAL) {
@@ -1253,10 +1365,19 @@ impl Bot {
         self.land_big_fish(stay_out)
     }
 
+    /// When the treasure contest needs the farm next, and until when. It goes there for its first points, and once more for the
+    /// big chest of the last minute.
+    fn island_time(&self) -> Option<(f64, f64)> {
+        let [start, last_minute, end] = self.treasure.filter(|_| self.config().treasure)?;
+        match self.hunted.filter(|(contest, _)| *contest == start) {
+            None => Some((start, end)),
+            Some((_, done)) => (!done).then_some((last_minute, end)),
+        }
+    }
+
     /// When the farm has to be ready for the next contest that the app takes part in.
     fn next_contest(&self) -> Option<f64> {
-        let config = self.config();
-        let treasure = self.treasure.filter(|_| config.treasure).map(|(start, _)| start - AHEAD);
+        let treasure = self.island_time().map(|(from, _)| from - AHEAD);
         [self.contest_start, treasure].into_iter().flatten().filter(|start| *start > self.game_time()).min_by(f64::total_cmp)
     }
 
@@ -1274,9 +1395,7 @@ impl Bot {
 
     /// Whether the treasure contest needs the farm in this many seconds.
     fn called_within(&self, seconds: f64) -> bool {
-        let time = self.game_time();
-        let needed = |(start, end): (f64, f64)| (start - AHEAD - seconds..end).contains(&time) && self.hunted != Some(start);
-        self.treasure.is_some_and(needed) && self.config().treasure
+        self.island_time().is_some_and(|(from, until)| (from - AHEAD - seconds..until).contains(&self.game_time()))
     }
 
     fn item_name(&self, id: &str) -> String {
@@ -1349,7 +1468,7 @@ impl Bot {
             }
             return Ok(());
         }
-        if menu::number(&dive["left"]) < 1 || !self.quiet_for(DIVE_TIME) {
+        if menu::number(&dive["left"]) < 1 || !self.quiet_for(DIVE_TIME) || self.enters_battle(me) {
             return Ok(());
         }
         let farm = self.look()?;
@@ -1363,6 +1482,79 @@ impl Bot {
             self.log_trip(before, format!("潜水：{}", dive::outcome(&brought, late)), &format!("，今天还能下水 {left} 次"));
         }
         Ok(())
+    }
+
+    /// Whether the page of a battle is still on its way there. A farm page that opens pulls in the line that is out and joins the
+    /// dive, and would then never get to its battle.
+    fn enters_battle(&self, me: &Value) -> bool {
+        self.fighter.is_fighting() && !me["wild"]["cur"].is_object()
+    }
+
+    /// Battles go on beside everything else that the farm does. Only a contest needs the player somewhere else.
+    fn fight(&mut self, game: &Value) -> Result<(), String> {
+        let (me, config) = (&game["me"], self.config());
+        let (contest, time) = (self.next_contest(), self.game_time());
+        let contest_within = |seconds: f64| contest.is_some_and(|start| start < time + seconds);
+        if self.fighter.is_fighting() {
+            if !config.wild || contest_within(BATTLE_MARGIN) {
+                self.fighter.stop();
+            }
+            return Ok(());
+        }
+        if !config.wild {
+            return Ok(());
+        }
+        if let Some((id, true)) = wild::open_battle(me, self.game_time()) {
+            let reply = self.api("/act", Some(json!({"action": "wild_end", "id": id, "late": true})))?;
+            if !is_true(&reply["ok"]) {
+                return Err(format!("{RIFT}：{}", message(&reply)));
+            }
+            self.log(&format!("{RIFT}：结算了没打完的一局{}", wild::gains(&me["wild"], &reply["state"]["me"]["wild"], &[])));
+            self.apply(&reply["state"]);
+            return Ok(());
+        }
+        let catalog = lock(&self.state).catalog.clone();
+        let Some(plan) = self.fighter.next(me, &catalog, &game["day_end"], config.wild_heroes) else { return Ok(()) };
+        let elsewhere = me["pending_cast"].is_object() || me["dive"]["cur"].is_object();
+        if elsewhere || lock(&self.state).update_waits || contest_within(wild::LONGEST.as_secs_f64()) || (self.screen_taken)() {
+            return Ok(());
+        }
+        let (hero, level) = (wild::hero_name(&catalog, &plan.hero).to_owned(), wild::name(&catalog, plan.difficulty).to_owned());
+        let battle = format!("用{hero}打{level}");
+        let order = wild::Order {
+            url: format!("{FARM_PREFIX}{}", self.token()?),
+            // Other pages of this farm can be open at the same time.
+            profile: std::env::temp_dir().join(file_name("farm-helper-wild", lock(&self.state).slot, "")),
+            hero,
+            level,
+        };
+        if self.fighter.begin(order, plan, me["wild"].clone()) {
+            lock(&self.state).battle = Some((battle, now() as i64));
+        }
+        Ok(())
+    }
+
+    /// Writes down how a battle went that is over. `game` has to be newer than its end.
+    fn tell_battle(&mut self, game: &Value) {
+        let Some((ending, plan, before)) = self.fought.take() else { return };
+        lock(&self.state).battle = None;
+        let told = match ending {
+            Ok(ending) => wild::outcome(&ending, &plan, &lock(&self.state).catalog, &before, &game["me"]["wild"]),
+            Err(error) => format!("{error}，过会儿再试"),
+        };
+        self.log(&format!("{RIFT}：{told}"));
+    }
+
+    /// Ends a battle early, and returns when the page has told the game about it.
+    fn leave_battle(&mut self) {
+        self.fighter.stop();
+        self.fought = self.fought.take().or_else(|| self.fighter.ended(true));
+        if self.fought.is_some() {
+            lock(&self.state).battle = None;
+            if let Ok(game) = self.look() {
+                self.tell_battle(&game);
+            }
+        }
     }
 
     /// Looks at the farm once more, because this check may have changed a lot since it began.
@@ -1394,12 +1586,12 @@ impl Bot {
             let look = json!([mine["floor"], mine["cells"]]);
             match &self.dug {
                 Some((seen, since)) if *seen == look => {
-                    if since.elapsed() < ABANDONED {
+                    if since.is_some_and(|since| since.elapsed() < ABANDONED) {
                         return Ok(());
                     }
                 }
                 _ => {
-                    self.dug = Some((look, Instant::now()));
+                    self.dug = Some((look, Some(Instant::now())));
                     return Ok(());
                 }
             }
@@ -1422,7 +1614,11 @@ impl Bot {
         let (mut dug, mut found) = (BTreeSet::new(), BTreeMap::new());
         let mut result = self.dig_floors(&mut mine, &mut dug, &mut found);
         if result.is_err() || menu::number(&mine["floor"]) > 0 {
-            result = result.and(self.dig_step(json!({"action": "mine_leave"})).map(drop));
+            let left = self.dig_step(json!({"action": "mine_leave"})).map(drop);
+            if left.is_err() {
+                self.dug = Some((json!([mine["floor"], mine["cells"]]), None));
+            }
+            result = result.and(left);
         }
         let found: Vec<String> = found
             .iter()
@@ -1608,7 +1804,7 @@ impl Bot {
         self.log(&format!("钓鱼大赛：{why}，这一场不钓了"));
     }
 
-    /// Digs for treasure until the farm has its first points. Everything else waits until then.
+    /// Digs for treasure until the farm has its first points, or its part of the big chest. Everything else waits until then.
     fn hunt_treasure(&mut self, contest: &Value) -> Result<(), String> {
         let rules = lock(&self.state).catalog["dig"].clone();
         let mut hunt = Hunt::new(contest, &rules, now().to_bits());
@@ -1619,13 +1815,13 @@ impl Bot {
         self.in_contest = true;
         lock(&self.state).status = "正在挖宝…".into();
         let mut result = Ok(());
-        let mut trouble = false;
+        let (mut trouble, mut done) = (false, false);
         while self.config().treasure && !self.paused() && !lock(&self.state).leaving {
             self.run_requests();
             lock(&self.state).contest = hunt.standing(clock());
             let (at, step) = hunt.next(clock());
             if step == Step::Leave {
-                self.hunted = contest["start"].as_f64();
+                done = true;
                 break;
             }
             std::thread::sleep(Duration::from_secs_f64((at - clock()).max(0.0)));
@@ -1638,8 +1834,7 @@ impl Bot {
                         let _ = writeln!(file, "{sent:.2} {:.2} {asked} {}", clock(), without_people(reply.clone()));
                     }
                     if let Err(error) = hunt.told(clock(), step, &reply) {
-                        self.hunted = contest["start"].as_f64();
-                        result = Err(format!("挖宝大赛：{error}"));
+                        (done, result) = (true, Err(format!("挖宝大赛：{error}")));
                         break;
                     }
                 }
@@ -1651,6 +1846,9 @@ impl Bot {
                     hunt.lost(clock());
                 }
             }
+        }
+        if let Some([start, last_minute, _]) = self.treasure.filter(|_| done) {
+            self.hunted = Some((start, clock() > last_minute - AHEAD)); // Whatever happened there, it never goes for a third time
         }
         if let Some(summary) = hunt.summary() {
             self.log(&format!("挖宝大赛：{summary}"));
@@ -1848,6 +2046,159 @@ impl Bot {
         Ok(())
     }
 
+    /// Does errands for the people of the towns, talks to them, and gives them something.
+    fn help_in_town(&mut self, game: &Value, seen: u64) -> Result<(), String> {
+        let config = self.config();
+        if !config.towns || !folk::is_waiting(game, &game["catalog"]) {
+            return Ok(());
+        }
+        let latest = if self.actions != seen { Some(self.api("", None)?) } else { None };
+        latest.iter().for_each(|latest| self.apply(latest));
+        let game = latest.as_ref().unwrap_or(game);
+        let catalog = &game["catalog"];
+        let outlook = plan::outlook(game, catalog, &config);
+        for errand in &outlook.errands {
+            let (key, things) = (format!("folk_done {}", errand.who), errand.things());
+            if self.is_refused(&key) || !self.quiet_for(if things.is_empty() { WORD_TIME } else { WALK_TIME }) {
+                continue;
+            }
+            // Nobody hears the same thing again soon, whatever came of it. An update of the game may change how it tells that.
+            self.refused.insert(key, Instant::now() + ERRAND_WAIT);
+            self.do_errand(errand, things, catalog)?;
+        }
+        self.call_on_all(folk::visits(game, catalog, &config, &outlook), catalog)
+    }
+
+    /// Does the errand that the player pressed the button of.
+    fn errand(&mut self, request: &Request) -> Result<(), String> {
+        let game = self.api("", None)?;
+        self.apply(&game);
+        let errands = folk::errands(&game, &game["catalog"], &self.config());
+        match errands.iter().find(|errand| request.body["who"] == errand.who) {
+            Some(errand) => self.do_errand(errand, errand.things(), &game["catalog"]).map(drop),
+            None => {
+                self.log(&format!("{}：这件现在做不了", request.name));
+                Ok(())
+            }
+        }
+    }
+
+    /// Visits everybody because the player pressed the button for it.
+    fn look_around(&mut self, request: &Request) -> Result<(), String> {
+        let game = self.api("", None)?;
+        self.apply(&game);
+        let (catalog, config) = (&game["catalog"], self.config());
+        let visits = folk::visits(&game, catalog, &config, &plan::outlook(&game, catalog, &config));
+        if visits.is_empty() {
+            self.log(&format!("{}：今天都走过了", request.name));
+        }
+        self.refused.retain(|key, _| !key.starts_with(WORD)); // The player wants it now
+        self.call_on_all(visits, catalog)
+    }
+
+    /// Makes one move in a game of 祖安. One for each check is about as fast as a person plays.
+    fn play_in_zaun(&mut self, game: &Value) -> Result<(), String> {
+        if !self.config().towns || !self.quiet_for(WORD_TIME) {
+            return Ok(());
+        }
+        let moves = zaun::moves(game, &game["catalog"]);
+        let next = moves.iter().find(|next| !self.is_refused(&next.body.to_string()));
+        next.map_or(Ok(()), |next| self.play(next))
+    }
+
+    fn play(&mut self, next: &Request) -> Result<(), String> {
+        let reply = self.act_quietly(&next.name, next.body.clone())?;
+        let wait = if reply.is_some() { ERRAND_WAIT } else { DAY };
+        self.refused.insert(next.body.to_string(), Instant::now() + wait);
+        // Most tries only bring the next one closer, and the game says nothing.
+        if let Some(reply) = reply.filter(|reply| !menu::text(&reply["msg"]).is_empty()) {
+            self.log(&format!("{}：{}", next.name, message(&reply)));
+        }
+        Ok(())
+    }
+
+    /// Takes an errand, picks up what lies about in the town for it, and tells that it is done. Returns whether the game
+    /// agreed to all of it.
+    fn do_errand(&mut self, errand: &Errand, things: Vec<Thing>, catalog: &Value) -> Result<bool, String> {
+        let person = errand.town.name(catalog, errand.who);
+        let name = format!("镇民委托（{person}）");
+        if !errand.is_taken() && self.act_quietly(&name, errand.town.act("folk_take", errand.who))?.is_none() {
+            return Ok(false);
+        }
+        if !things.is_empty() {
+            lock(&self.state).status = format!("正在镇上帮 {person} 找东西…");
+            let mut stroll = Stroll::new(errand.town);
+            let found = self.pick_up(&mut stroll, &name, errand, things);
+            let _ = self.api_within(ISLAND_PATIENCE, "/presence", Some(stroll.leave()));
+            lock(&self.state).status = "检查中…".into();
+            if !found? {
+                return Ok(false);
+            }
+        }
+        self.send(&menu::act(name, errand.town.act("folk_done", errand.who)))
+    }
+
+    /// Walks from one thing to the next. The game only lets the farm have what the figure stands beside.
+    fn pick_up(&mut self, stroll: &mut Stroll, name: &str, errand: &Errand, mut things: Vec<Thing>) -> Result<bool, String> {
+        // Each answer tells the time of the game a little differently, which must not make the figure faster.
+        let (time, began) = (self.game_time(), Instant::now());
+        let clock = || time + began.elapsed().as_secs_f64();
+        while !things.is_empty() {
+            let (number, _) = stroll.go(clock(), &things).ok_or_else(|| format!("{name}：走不到要找的东西那里"))?;
+            loop {
+                let now = clock();
+                let reply = self.api_within(ISLAND_PATIENCE, "/presence", Some(stroll.report(now)))?;
+                stroll.told(&reply);
+                if now >= stroll.arrives() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs_f64((stroll.next_report(now) - clock()).max(0.0)));
+            }
+            let mut find = errand.town.act("folk_find", errand.who);
+            find["i"] = json!(number);
+            if self.act_quietly(name, find)?.is_none() {
+                return Ok(false);
+            }
+            things.retain(|thing| thing.0 != number);
+        }
+        Ok(true)
+    }
+
+    /// Goes from one to the next, which gets one entry in the log.
+    fn call_on_all(&mut self, visits: Vec<Visit>, catalog: &Value) -> Result<(), String> {
+        let mut tale = Tale::default();
+        let result = visits.iter().try_for_each(|visit| self.call_on(visit, catalog, &mut tale));
+        if let Some(summary) = tale.summary() {
+            self.log(&format!("镇民：{summary}"));
+        }
+        result
+    }
+
+    /// Talks to somebody and gives them something. `tale` keeps what came of it.
+    fn call_on(&mut self, visit: &Visit, catalog: &Value, tale: &mut Tale) -> Result<(), String> {
+        let key = format!("{WORD}{}", visit.who);
+        if self.is_refused(&key) || !self.quiet_for(WORD_TIME) {
+            return Ok(());
+        }
+        let name = format!("镇民（{}）", visit.town.name(catalog, visit.who));
+        let gift = visit.gift.map(|item| {
+            let mut gift = visit.town.act("folk_gift", visit.who);
+            gift["item"] = json!(item);
+            (Some(self.item_name(item)), gift)
+        });
+        let word = visit.talk.then(|| (None, visit.town.act("folk_talk", visit.who)));
+        let mut wait = ERRAND_WAIT;
+        for (item, body) in word.into_iter().chain(gift) {
+            let Some(reply) = self.act_quietly(&name, body)? else {
+                wait = DAY;
+                break;
+            };
+            tale.add(item, &reply);
+        }
+        self.refused.insert(key, Instant::now() + wait);
+        Ok(())
+    }
+
     /// Looks at a farm that the game picks, and asks its owner to be friends if that is worth it.
     fn stroll(&mut self, game: &Value) -> Result<(), String> {
         let config = self.config();
@@ -2027,6 +2378,7 @@ fn refused_wait(job: &Request, game: &Value) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use crate::mine::tests::Shaft;
     use crate::treasure::tests::Host;
     use std::io::{BufRead, BufReader, Read};
@@ -2104,6 +2456,11 @@ mod tests {
 
     /// Stands in for the game. It answers each request with what `answer` returns for its route and body.
     fn game(answer: impl Fn(&str, &Value) -> Value + Send + 'static) -> String {
+        web_server(move |route, body| (200, answer(route, body).to_string()))
+    }
+
+    /// The same for a game that is not always there. This also tells the status of each answer.
+    fn web_server(answer: impl Fn(&str, &Value) -> (u16, String) + Send + 'static) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         std::thread::spawn(move || {
@@ -2115,8 +2472,8 @@ mod tests {
                 let mut body = vec![0; size.unwrap_or(0)];
                 stream.read_exact(&mut body).unwrap();
                 let route = head.split(' ').nth(1).unwrap().strip_prefix("/api/farm/test").unwrap();
-                let reply = answer(route, &serde_json::from_slice(&body).unwrap_or_default()).to_string();
-                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
+                let (status, reply) = answer(route, &serde_json::from_slice(&body).unwrap_or_default());
+                let head = format!("HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
                 stream.get_mut().write_all((head + &reply).as_bytes()).unwrap();
             }
         });
@@ -2135,6 +2492,251 @@ mod tests {
         assert_eq!(told(json!({"pearl": 1, "shell": 22, "kelp": 3}), false), "捞到 珍珠 ×1、扇贝壳 ×2");
         assert_eq!(told(json!({"shell": 21, "kelp": 3}), true), "捞到 扇贝壳 ×1，氧气用完了，丢了一半", "the page shows an empty bag then");
         assert_eq!(told(json!({"shell": 20, "kelp": 3}), false), "什么也没捞到");
+    }
+
+    /// Plays the game's part for a farm in town, and writes down what it is asked for. The figure cannot be where it did not
+    /// walk to. An action that `state` has as `refuse` never works.
+    fn town_server(state: Arc<Mutex<Value>>, asked: Arc<Mutex<Vec<String>>>) -> String {
+        let seen: Mutex<(Instant, f64, f64, bool)> = Mutex::new((Instant::now(), 6.0, 372.0, true));
+        game(move |route, body| {
+            let (mut state, mut asked, mut seen) = (state.lock().unwrap(), asked.lock().unwrap(), seen.lock().unwrap());
+            if route.is_empty() {
+                asked.push("look".into());
+                return state.clone();
+            }
+            if route == "/presence" {
+                if body["leave"] == true {
+                    asked.push(format!("leave {}", menu::text(&body["at"])));
+                    *seen = (Instant::now(), 6.0, 372.0, true);
+                    return json!({"ok": true});
+                }
+                let (x, y) = (body["x"].as_f64().unwrap(), body["y"].as_f64().unwrap());
+                let way = (x - seen.1).hypot(y - seen.2);
+                if way > 72.0 * seen.0.elapsed().as_secs_f64() + 15.0 {
+                    asked.push(format!("jumped {way} px"));
+                }
+                *seen = (Instant::now(), x, y, is_true(&body["moving"]));
+                return json!({"ok": true, "seq": 3, "wseq": 4});
+            }
+            let (action, who) = (menu::text(&body["action"]), menu::text(&body["who"]));
+            let more = [&body["i"], &body["item"], &body["city"]].map(|part| if part.is_null() { String::new() } else { format!(" {part}").replace('"', "") });
+            asked.push(format!("{action} {who}{}", more.concat()));
+            if state["refuse"] == action {
+                return json!({"ok": false, "msg": "走近一点再捡"});
+            }
+            let folk = &mut state["me"]["folk"];
+            let job = &mut folk["jobs"][who];
+            let msg = match action {
+                "folk_take" => {
+                    (job["on"], job["got"]) = (json!(true), json!([]));
+                    ""
+                }
+                "folk_find" => {
+                    let thing = menu::list(&job["spots"]).find(|thing| thing[0] == body["i"]).unwrap();
+                    let far = (thing[1].as_f64().unwrap() - seen.1).hypot(thing[2].as_f64().unwrap() - seen.2);
+                    if far > 22.0 || seen.3 {
+                        return json!({"ok": false, "msg": "走近一点再捡"});
+                    }
+                    job["got"].as_array_mut().unwrap().push(body["i"].clone());
+                    ""
+                }
+                "folk_done" => {
+                    job["done"] = json!(true);
+                    "拉克丝给了你 95 金币、25 经验"
+                }
+                "folk_talk" => {
+                    folk["talk"].as_array_mut().unwrap().push(json!(who));
+                    ""
+                }
+                _ => {
+                    folk["gift"].as_array_mut().unwrap().push(json!(who));
+                    "拉克丝送了你肥料 ×3"
+                }
+            };
+            let (add, got) = match action { "folk_talk" => (1, json!([])), "folk_gift" => (3, json!(["肥料 ×3"])), _ => (0, json!([])) };
+            json!({"ok": true, "msg": msg, "events": [{"type": "folk", "who": who, "add": add, "got": got}], "state": *state})
+        })
+    }
+
+    /// A bot at a farm in the town where only one person is today.
+    fn bot_in_town(slot: usize, jobs: Value, refuse: &str) -> (Bot, State, Arc<Mutex<Value>>, Arc<Mutex<Vec<String>>>) {
+        let mut farm = folk::tests::farm(json!({"pumpkin": 1}), jobs);
+        (farm["catalog"], farm["refuse"], farm["now"], farm["day_end"]) = (folk::tests::catalog(), json!(refuse), json!(now()), json!(now() + 18_000.0));
+        (farm["me"]["folk"]["today"], farm["me"]["folk"]["host"], farm["me"]["folk"]["dealer"]) = (json!(["lux"]), Value::Null, Value::Null);
+        farm["zaun"] = Value::Null;
+        let (farm, asked) = (Arc::new(Mutex::new(farm)), Arc::default());
+        let server = town_server(Arc::clone(&farm), Arc::clone(&asked));
+        let _ = std::fs::remove_file(log_file(slot));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), towns: true, ..Default::default() };
+        let shared: State = Arc::new(Mutex::new(Shared { slot, config, ..Default::default() }));
+        let bot = Bot { server, ..Bot::new(shared.clone()).unwrap() };
+        (bot, shared, farm, asked)
+    }
+
+    /// The log of a farm from the first entry on, without the times.
+    fn told(shared: &State) -> Vec<String> {
+        lock(shared).log.iter().rev().map(|entry| entry.split_once('|').unwrap().1.to_owned()).collect()
+    }
+
+    #[test]
+    fn walks_through_the_town_for_an_errand_and_visits_everybody_there() {
+        let find = json!({"k": "find", "gold": 95, "xp": 25, "spots": [[7, 110, 372], [3, 60, 380]], "on": false, "done": false});
+        let (mut bot, shared, farm, asked) = bot_in_town(147, json!({"lux": find}), "");
+        let state = farm.lock().unwrap().clone();
+        bot.help_in_town(&state, bot.actions).unwrap();
+        assert_eq!(*asked.lock().unwrap(), ["folk_take lux", "folk_find lux 3", "folk_find lux 7", "leave town", "folk_done lux", "folk_talk lux", "folk_gift lux pumpkin"]);
+        assert_eq!(told(&shared), ["镇民委托（拉克丝）：拉克丝给了你 95 金币、25 经验", "镇民：跟 1 个人说了话，送了 南瓜 ×1，好感 +4，得 肥料 ×3"]);
+        let income: Vec<(&str, String, i64)> = lock(&shared).incomes.iter().map(|i| (i.group, i.what.clone(), i.gold)).collect();
+        assert_eq!(income, [("城镇", "拉克丝的委托".to_owned(), 95)]);
+        // Then there is nothing left to do, so the game is not asked any more.
+        let state = farm.lock().unwrap().clone();
+        asked.lock().unwrap().clear();
+        bot.help_in_town(&state, 0).unwrap();
+        assert!(asked.lock().unwrap().is_empty());
+        let _ = std::fs::remove_file(log_file(147));
+    }
+
+    #[test]
+    fn walks_through_the_town_only_while_nothing_else_is_due() {
+        let jobs = json!({"lux": {"k": "find", "gold": 95, "spots": [[3, 60, 380]], "on": false, "done": false}, "galio": folk::tests::job("word", 90)});
+        let (mut bot, shared, farm, asked) = bot_in_town(148, jobs, "");
+        let state = farm.lock().unwrap().clone();
+        lock(&shared).neighbors.push(Neighbor { pid: "fox".into(), ..Default::default() });
+        lock(&shared).next_free.insert("fox".into(), Some(now() + 30.0));
+        bot.help_in_town(&state, bot.actions).unwrap();
+        assert_eq!(*asked.lock().unwrap(), ["folk_take galio", "folk_done galio", "folk_talk lux", "folk_gift lux pumpkin"], "the crop is free before the figure would be back");
+        let _ = std::fs::remove_file(log_file(148));
+    }
+
+    #[test]
+    fn leaves_an_errand_that_the_game_refuses() {
+        let find = json!({"k": "find", "gold": 95, "spots": [[3, 60, 380]], "on": false, "done": false});
+        let (mut bot, shared, farm, asked) = bot_in_town(149, json!({"lux": find}), "folk_find");
+        let state = farm.lock().unwrap().clone();
+        bot.help_in_town(&state, bot.actions).unwrap();
+        assert_eq!(*asked.lock().unwrap(), ["folk_take lux", "folk_find lux 3", "leave town", "folk_talk lux", "folk_gift lux pumpkin"], "the rest goes on");
+        assert_eq!(told(&shared)[0], "镇民委托（拉克丝）：走近一点再捡");
+        asked.lock().unwrap().clear();
+        let state = farm.lock().unwrap().clone();
+        bot.help_in_town(&state, bot.actions).unwrap();
+        assert!(asked.lock().unwrap().is_empty(), "not again at once");
+        let _ = std::fs::remove_file(log_file(149));
+    }
+
+    #[test]
+    fn does_in_the_towns_what_the_player_presses() {
+        let jobs = json!({"lux": folk::tests::job("word", 95), "galio": folk::tests::job("word", 90)});
+        let (mut bot, shared, farm, asked) = bot_in_town(151, jobs, "");
+        lock(&shared).config.towns = false;
+        let press = |bot: &mut Bot, route: &'static str, body: Value| {
+            lock(&shared).requests.push_back(Request { name: "按钮".into(), route, body });
+            bot.run_requests();
+            std::mem::take(&mut *asked.lock().unwrap()).join(", ")
+        };
+        assert_eq!(press(&mut bot, "/errand", json!({"who": "galio"})), "look, folk_take galio, folk_done galio");
+        assert_eq!(press(&mut bot, "/errand", json!({"who": "galio"})), "look", "it is done already");
+        let pumpkins = farm.lock().unwrap()["me"]["barn"].take();
+        assert_eq!(press(&mut bot, "/folk", json!({})), "look, folk_talk lux");
+        farm.lock().unwrap()["me"]["barn"] = pumpkins;
+        assert_eq!(press(&mut bot, "/folk", json!({})), "look, folk_gift lux pumpkin", "now there is something to give");
+        assert_eq!(press(&mut bot, "/folk", json!({})), "look");
+        let told = told(&shared);
+        assert_eq!(told[0], "镇民委托（加里奥）：拉克丝给了你 95 金币、25 经验");
+        assert_eq!(told[1..], ["按钮：这件现在做不了", "镇民：跟 1 个人说了话，好感 +1", "镇民：送了 南瓜 ×1，好感 +3，得 肥料 ×3", "按钮：今天都走过了"]);
+        let _ = std::fs::remove_file(log_file(151));
+    }
+
+    /// Plays the game's part for the laboratory and the pumping station, whose pipes are never right.
+    fn zaun_server(state: Arc<Mutex<Value>>, asked: Arc<Mutex<Vec<String>>>) -> String {
+        const RIGHT: [usize; 4] = [2, 0, 5, 1];
+        game(move |_, body| {
+            let mut state = state.lock().unwrap();
+            asked.lock().unwrap().push(menu::text(&body["action"]).to_owned());
+            let lab = &mut state["zaun"]["lab"];
+            let mut msg = String::new();
+            match menu::text(&body["action"]) {
+                "lab_try" => {
+                    assert_eq!(body["n"], json!(menu::list(&lab["tries"]).count()));
+                    let order: Vec<usize> = menu::list(&body["g"]).map(|kind| kind.as_u64().unwrap() as usize).collect();
+                    let (exact, near) = zaun::tests::answer(&order, &RIGHT);
+                    lab["tries"].as_array_mut().unwrap().push(json!([order, exact, near]));
+                    lab["state"] = json!(if exact == 4 { "won" } else { "play" });
+                    if exact == 4 {
+                        lab["potion"] = json!(1);
+                        msg = "配制成功，拿到 60 金币、银轮 ×4".into();
+                    }
+                }
+                "lab_take" => {
+                    lab["potion"] = json!(0);
+                    msg = "拿到肥料 ×5".into();
+                }
+                _ => return json!({"ok": false, "msg": "还没接通"}),
+            }
+            json!({"ok": true, "msg": msg, "events": [], "state": *state})
+        })
+    }
+
+    #[test]
+    fn makes_one_move_in_the_games_of_zaun_for_each_check() {
+        let grid = json!({"w": 2, "h": 2, "k": "LITL", "inn": 0, "outs": [1], "r": [6, 1, 0, 0]});
+        let mut farm = folk::tests::farm(json!({}), json!({}));
+        (farm["catalog"], farm["now"]) = (zaun::tests::rules(), json!(now()));
+        farm["zaun"] = json!({"lab": {"state": "new", "potion": 0, "tries": []}, "pump": {"no": 0, "max": 3, "grid": grid}});
+        let (farm, asked): (_, Arc<Mutex<Vec<String>>>) = (Arc::new(Mutex::new(farm)), Arc::default());
+        let server = zaun_server(Arc::clone(&farm), Arc::clone(&asked));
+        let _ = std::fs::remove_file(log_file(150));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), towns: true, ..Default::default() };
+        let shared: State = Arc::new(Mutex::new(Shared { slot: 150, config, ..Default::default() }));
+        let mut bot = Bot { server, ..Bot::new(shared.clone()).unwrap() };
+        for check in 1..=10 {
+            let state = farm.lock().unwrap().clone();
+            bot.play_in_zaun(&state).unwrap();
+            let count = asked.lock().unwrap().len();
+            assert!(count <= check, "{count} moves in {check} checks");
+        }
+        let asked = asked.lock().unwrap().clone();
+        let tries = asked.iter().filter(|action| *action == "lab_try").count();
+        assert!((2..=6).contains(&tries), "{asked:?}");
+        assert_eq!(asked[tries..], ["lab_take", "pump_done"], "what the game refuses is not sent again");
+        assert_eq!(told(&shared), ["炼金实验室：配制成功，拿到 60 金币、银轮 ×4", "炼金实验室：拿到肥料 ×5", "彭斯卡泵站：还没接通"]);
+        let income: Vec<(&str, String, i64)> = lock(&shared).incomes.iter().map(|i| (i.group, i.what.clone(), i.gold)).collect();
+        assert_eq!(income, [("城镇", "炼金实验室".to_owned(), 60)]);
+        // The player can also press a button for the next move.
+        lock(&shared).requests.push_back(Request { route: "/play", ..menu::act("炼金实验室", json!({"action": "lab_take", "i": 0})) });
+        bot.run_requests();
+        assert_eq!(told(&shared).last().unwrap(), "炼金实验室：拿到肥料 ×5");
+        let _ = std::fs::remove_file(log_file(150));
+    }
+
+    #[test]
+    fn does_nothing_again_and_again_when_the_game_does_not_show_it() {
+        // The game agrees to everything, but its state stays the same, as if an update had changed how it tells what is done.
+        let mut farm = folk::tests::farm(json!({"pumpkin": 3}), json!({"lux": folk::tests::job("word", 95)}));
+        farm["catalog"] = folk::tests::catalog();
+        for (name, rules) in zaun::tests::rules()["zaun"].as_object().unwrap() {
+            farm["catalog"]["zaun"][name] = rules.clone();
+        }
+        (farm["now"], farm["day_end"]) = (json!(now()), json!(now() + 18_000.0));
+        (farm["me"]["folk"]["today"], farm["me"]["folk"]["host"], farm["me"]["folk"]["dealer"]) = (json!(["lux"]), json!(null), json!(null));
+        farm["zaun"] = json!({"lab": {"state": "new", "potion": 0, "tries": []}, "pump": {"no": 0, "max": 3, "grid": {"w": 1, "h": 1, "k": "I", "inn": 0, "outs": [0], "r": [1]}}});
+        let (asked, answer): (Arc<Mutex<Vec<String>>>, _) = (Arc::default(), json!({"ok": true, "msg": "", "events": [], "state": farm}));
+        let server = {
+            let asked = Arc::clone(&asked);
+            game(move |_, body| {
+                asked.lock().unwrap().push(menu::text(&body["action"]).to_owned());
+                answer.clone()
+            })
+        };
+        let _ = std::fs::remove_file(log_file(152));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), towns: true, ..Default::default() };
+        let shared: State = Arc::new(Mutex::new(Shared { slot: 152, config, ..Default::default() }));
+        let mut bot = Bot { server, ..Bot::new(shared).unwrap() };
+        for _ in 0..4 {
+            bot.help_in_town(&farm, bot.actions).unwrap();
+            bot.play_in_zaun(&farm).unwrap();
+        }
+        assert_eq!(*asked.lock().unwrap(), ["folk_take", "folk_done", "folk_talk", "folk_gift", "lab_try", "pump_done"]);
+        let _ = std::fs::remove_file(log_file(152));
     }
 
     #[test]
@@ -2216,6 +2818,111 @@ mod tests {
         let _ = std::fs::remove_file(log_file(89));
     }
 
+    const NOT_READY: &str = r#"{"ok": false, "msg": "农场暂时连不上，过一会儿再试"}"#;
+
+    #[test]
+    fn an_update_of_the_game_is_no_error() {
+        let ((game_is, seen), (asked, requests)) = ((Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))), channel());
+        let (state_of_game, notices_read) = (game_is.clone(), seen.clone());
+        let server = web_server(move |route, _| {
+            if route == "/notice" {
+                notices_read.fetch_add(1, SeqCst);
+            } else {
+                asked.send(()).unwrap();
+            }
+            match state_of_game.load(SeqCst) {
+                0 => (502, "<html>Bad Gateway</html>".into()),
+                1 => (200, NOT_READY.into()),
+                _ => (200, json!({"me": {"plots": [], "level": 3}, "notice": {"unseen": 0}, "notices": []}).to_string()),
+            }
+        });
+        let _ = std::fs::remove_file(log_file(143));
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), ..Default::default() };
+        let (news, looks) = News::watched();
+        let state: State = Arc::new(Mutex::new(Shared { slot: 143, config, news, ..Default::default() }));
+        let bot = Bot { server, ..Bot::new(state.clone()).unwrap() };
+        let (wake, woken) = channel();
+        let worker = std::thread::spawn(move || bot.run("开始", woken));
+        let soon = Duration::from_secs(8);
+        // What the window shows after a check, and what the log has by then.
+        let after_the_check = || {
+            requests.recv_timeout(soon).unwrap();
+            let since = Instant::now();
+            while lock(&state).status == "检查中…" {
+                assert!(since.elapsed() < soon, "the check does not end");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            while requests.try_recv().is_ok() {}
+            let shared = lock(&state);
+            (shared.status.clone(), shared.log.iter().rev().map(|entry| entry.split_once('|').unwrap().1.to_owned()).collect::<Vec<_>>())
+        };
+        let check = |with: usize| {
+            game_is.store(with, SeqCst);
+            wake.send(()).unwrap();
+            after_the_check()
+        };
+        let calm = "游戏在更新，稍后自动继续";
+        assert_eq!(after_the_check(), (calm.into(), vec!["开始".into(), calm.into()]));
+        assert_eq!(check(1), (calm.into(), vec!["开始".into(), calm.into()]), "the log tells it once");
+        assert_eq!(looks.try_iter().count(), 0);
+        assert_eq!(check(2), ("运行中".into(), vec!["开始".into(), calm.into()]));
+        assert_eq!((looks.try_iter().count(), seen.load(SeqCst)), (1, 1), "now is the time to look what is new");
+        assert_eq!(check(2).0, "运行中");
+        assert_eq!((looks.try_iter().count(), seen.load(SeqCst)), (0, 1));
+        assert_eq!(check(1).1.len(), 3, "this is another update");
+        check(2);
+        assert_eq!((looks.try_iter().count(), seen.load(SeqCst)), (1, 2), "it may have come with an announcement");
+        drop(wake);
+        worker.join().unwrap();
+        let _ = std::fs::remove_file(log_file(143));
+    }
+
+    #[test]
+    fn an_update_of_the_game_puts_no_work_off() {
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), ..Default::default() };
+        let state: State = Arc::new(Mutex::new(Shared { slot: 144, config, ..Default::default() }));
+        let mut bot = Bot { server: web_server(|_, _| (200, NOT_READY.into())), ..Bot::new(state).unwrap() };
+        let job = Request { name: "收获".into(), route: "/act", body: json!({"action": "harvest"}) };
+        assert_eq!(bot.run_jobs(vec![job], &Value::Null).unwrap_err(), "游戏在更新");
+        assert!(bot.refused.is_empty() && entries(&bot).is_empty(), "the next check tries it again");
+    }
+
+    #[test]
+    fn reads_the_announcements_when_there_may_be_a_new_one() {
+        // How many the player has not opened on the farm page, and whether the game shows them now.
+        let game_is = Arc::new(Mutex::new((0, true)));
+        let (now_is, (seen, asked)) = (game_is.clone(), channel());
+        let server = web_server(move |route, _| {
+            let (unseen, works) = *now_is.lock().unwrap();
+            if route != "/notice" {
+                return (200, json!({"me": {"plots": []}, "notice": {"unseen": unseen}}).to_string());
+            }
+            seen.send(()).unwrap();
+            let notice = |id| json!({"id": id, "at": id, "title": format!("公告 {id}"), "text": "内容"});
+            let notices: Vec<Value> = (1..=1 + unseen).rev().map(notice).collect();
+            if works { (200, json!({"ok": true, "notices": notices}).to_string()) } else { (500, "?".into()) }
+        });
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), ..Default::default() };
+        let state: State = Arc::new(Mutex::new(Shared { slot: 145, config, ..Default::default() }));
+        let mut bot = Bot { server, ..Bot::new(state.clone()).unwrap() };
+        // How often a check asks for them, how many the app knows then, and how many of these are new.
+        let mut check = |unseen: i64, works: bool| {
+            *game_is.lock().unwrap() = (unseen, works);
+            bot.check().unwrap();
+            let news = lock(&state).news.clone();
+            let known = news.lock();
+            (asked.try_iter().count(), known.notices.len(), known.unread())
+        };
+        assert_eq!(check(0, true), (1, 1, 0), "the player knows those from before the first start");
+        assert_eq!(check(0, true), (0, 1, 0));
+        assert_eq!(check(1, false), (1, 1, 0), "it did not work, which is no problem for the farm");
+        assert_eq!(check(1, true), (1, 2, 1));
+        assert_eq!(check(1, true), (0, 2, 1));
+        assert_eq!(check(0, true), (0, 2, 1), "the player opened it on the farm page");
+        assert_eq!(check(2, true), (1, 3, 2));
+        let _ = std::fs::remove_file(log_file(145));
+    }
+
     #[test]
     fn finishes_its_round_before_it_makes_way_and_goes_on_when_nobody_came() {
         // The game answers slowly, so somebody can ask for a rest in the middle of a round.
@@ -2252,6 +2959,20 @@ mod tests {
         drop(wake); // The window was closed, also while the farm rests
         worker.join().unwrap();
         let _ = std::fs::remove_file(log_file(88));
+    }
+
+    #[test]
+    fn a_farm_does_not_go_on_when_the_window_wants_it_to_rest_again() {
+        let shared = Shared { slot: 65, leaving: true, resting: true, ..Default::default() };
+        let state: State = Arc::new(Mutex::new(shared));
+        let bot = Bot::new(state.clone()).unwrap();
+        // It has read that it may go on. Before it says so, the window asks once more, and sees that all farms rest.
+        assert!(!bot.answers(false), "it has to look again, because a new version may have started by now");
+        assert!(lock(&state).resting);
+        assert!(bot.answers(true) && lock(&state).resting);
+        lock(&state).leaving = false;
+        assert!(!bot.answers(true) && bot.answers(false) && !lock(&state).resting);
+        let _ = std::fs::remove_file(log_file(65));
     }
 
     /// A bot next to a neighbor whose crops can all be taken. `outcome` is the game's answer to a theft from a plot.
@@ -2876,7 +3597,8 @@ mod tests {
             let _ = seen.send((route.to_owned(), shown.status.clone(), shown.contest.clone()));
             drop(shown);
             if route.is_empty() {
-                let catalog = json!({"dig": host.rules, "items": {}, "supplies": [{"id": "fertilizer", "name": "肥料"}]});
+                let props = json!([{"id": "ev_dig", "name": "海盗金币"}]);
+                let catalog = json!({"dig": host.rules, "items": {}, "supplies": [{"id": "fertilizer", "name": "肥料"}], "event_token": {"dig": "ev_dig"}, "props": props});
                 return json!({"now": now(), "me": {"plots": [], "level": 9}, "dig": host.contest, "catalog": catalog});
             }
             host.answer(now(), route, body)
@@ -2889,10 +3611,10 @@ mod tests {
     }
 
     #[test]
-    fn digs_for_the_first_chest_in_the_treasure_contest_and_does_nothing_else_meanwhile() {
+    fn digs_for_the_first_chest_and_for_the_big_one_in_the_treasure_contest_and_does_nothing_else_meanwhile() {
         // Whole seconds as in the game. One in ten others is not the same any more after its way through JSON.
         let start = now().ceil() + 1.0;
-        let mut host = Host::new(start, [22.0, 3.0], 0.15, 60, |most, _| most <= 3, 4);
+        let mut host = Host::new(start, [80.0, 9.0], 0.15, 60, |most, _| most <= 3, 4);
         host.blur = 60.0;
         let (mut bot, host, asked) = digger(70, true, host);
         bot.check().unwrap();
@@ -2901,17 +3623,36 @@ mod tests {
             assert_eq!((host.found, host.mine, host.left), (1, 0, true), "one chest is enough");
             (host.digs, host.score)
         };
-        assert!(now() < start + 22.0 && lock(&bot.state).contest.is_empty(), "the others still dig");
+        assert!(now() < start + 35.0 && lock(&bot.state).contest.is_empty(), "the others still dig");
         assert_eq!(entries(&bot), [format!("挖宝大赛：挖了 {digs} 下，得 {score} 分")]);
         assert!(bot.check_again, "the farm has waited for a while");
-        let asked_first: Vec<(String, String, String)> = asked.try_iter().collect();
-        assert_eq!(asked_first[0].0, "");
-        assert!(asked_first[1..].iter().all(|(route, ..)| ["/presence", "/dig"].contains(&route.as_str())), "{asked_first:?}");
-        assert!(asked_first[2..].iter().all(|(_, status, contest)| status == "正在挖宝…" && contest.starts_with("挖宝大赛")), "{asked_first:?}");
+        let on_the_island = || {
+            let asked: Vec<(String, String, String)> = asked.try_iter().collect();
+            assert_eq!(asked[0].0, "");
+            assert!(asked[1..].iter().all(|(route, ..)| ["/presence", "/dig"].contains(&route.as_str())), "{asked:?}");
+            assert!(asked.iter().skip(2).all(|(_, status, contest)| status == "正在挖宝…" && contest.starts_with("挖宝大赛")), "{asked:?}");
+            asked.len() > 1
+        };
+        assert!(on_the_island());
 
-        // It does not go back while the contest still runs.
+        // It does its work at home while the others dig on.
         bot.check().unwrap();
-        assert_eq!(asked.try_iter().map(|(route, ..)| route).collect::<Vec<_>>(), [""]);
+        assert!(!on_the_island());
+        // And comes back for the big chest of the last minute.
+        host.lock().unwrap().big_chest_at(now().ceil() + 1.0);
+        host.lock().unwrap().left = false;
+        bot.check().unwrap();
+        assert!(on_the_island());
+        {
+            let host = host.lock().unwrap();
+            assert_eq!((host.digs, host.mine, host.left), (digs, 3, true), "digs elsewhere, strikes at the big one, home again");
+        }
+        assert_eq!(entries(&bot)[1..], ["挖宝大赛：大宝箱挖了 3 铲，得 10 分"]);
+        assert!(bot.check_again && lock(&bot.state).contest.is_empty());
+        // That is all, although the contest still runs.
+        bot.check().unwrap();
+        assert!(!on_the_island());
+        lock(&bot.state).log.pop_front();
         // Some time later the game knows who won.
         let mut result = |me: Value| {
             host.lock().unwrap().contest["last"] = json!({"start": start, "top": [], "me": me});
@@ -2923,8 +3664,9 @@ mod tests {
             bot.result_due = Some(start);
             new
         };
-        assert_eq!(result(json!({"rank": 41, "score": score, "chests": 1, "gold": 0})), ["挖宝大赛：第 41 名，参与奖 肥料 ×3"], "only once");
-        assert_eq!(result(json!({"rank": 2, "score": score, "chests": 1, "gold": 800})), ["挖宝大赛：第 2 名，奖 800 金币"], "when hardly anybody came");
+        assert_eq!(result(json!({"rank": 41, "score": score, "chests": 1, "gold": 0, "coin": 0})), ["挖宝大赛：第 41 名，参与奖 肥料 ×3"], "only once");
+        assert_eq!(result(json!({"rank": 38, "score": score + 10, "chests": 1, "gold": 0, "coin": 1})), ["挖宝大赛：第 38 名，参与奖 肥料 ×3，海盗金币 ×1"]);
+        assert_eq!(result(json!({"rank": 2, "score": score + 10, "chests": 1, "gold": 800, "coin": 1})), ["挖宝大赛：第 2 名，奖 800 金币，海盗金币 ×1"], "when hardly anybody came");
         let _ = std::fs::remove_file(log_file(70));
     }
 
@@ -3024,11 +3766,33 @@ mod tests {
         assert_eq!(asked.try_iter().count(), 0, "maybe only thinking");
         // This cannot be told on a computer that was started only now.
         if let Some(long_ago) = Instant::now().checked_sub(ABANDONED) {
-            bot.dug.as_mut().unwrap().1 = long_ago;
+            bot.dug.as_mut().unwrap().1 = Some(long_ago);
             bot.dig(&inside).unwrap();
             assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["hit 1", "hit 0", "leave"], "nobody is there any more");
         }
         let _ = std::fs::remove_file(log_file(111));
+    }
+
+    #[test]
+    fn goes_on_with_a_trip_that_an_update_of_the_game_cut_off() {
+        let mut shaft = Shaft::new(3, 6, 1, 1);
+        shaft.lay(1, &[("gem", 3), ("gem", 3), ("gem", 3), ("gem", 3), ("stone", 1)]);
+        shaft.steps_left = Some(2);
+        let (mut bot, host, asked) = miner(146, shaft);
+        let next = |bot: &mut Bot, steps_left: Option<usize>| {
+            let result = bot.check();
+            host.lock().unwrap().0.steps_left = steps_left;
+            (result, asked.try_iter().collect::<Vec<_>>())
+        };
+        let away = || Err("游戏在更新".to_owned());
+        assert_eq!(next(&mut bot, Some(1)), (away(), ["enter 1", "hit 3", "hit 2", "leave"].map(str::to_owned).to_vec()));
+        assert_eq!(next(&mut bot, None), (away(), ["hit 2", "hit 1", "leave"].map(str::to_owned).to_vec()), "it was not the player who dug there");
+        // Now the player goes on by hand on the farm page.
+        host.lock().unwrap().0.answer(&json!({"action": "mine_hit", "cell": 0})).unwrap();
+        assert_eq!(next(&mut bot, None), (Ok(()), vec![]));
+        assert_eq!(next(&mut bot, None), (Ok(()), vec![]));
+        assert_eq!(entries(&bot), ["挖矿：挖了第 1 层，得 紫水晶 ×1", "挖矿：挖了第 1 层，得 紫水晶 ×1"]);
+        let _ = std::fs::remove_file(log_file(146));
     }
 
     #[test]
@@ -3116,6 +3880,233 @@ mod tests {
         }
     }
 
+    const SOON: Duration = Duration::from_secs(8);
+
+    /// A farm that fights. The first value is what the game tells about it. Then come the battles that begin, what ends them, and
+    /// everything that is sent to the game.
+    #[allow(clippy::type_complexity)]
+    fn warrior(slot: usize) -> (Bot, Arc<Mutex<Value>>, Receiver<wild::Order>, Sender<Result<wild::Ending, String>>, Receiver<Value>) {
+        let _ = std::fs::remove_file(log_file(slot));
+        let farm = Arc::new(Mutex::new(json!({
+            "day_end": 9e9,
+            "me": {"plots": [], "level": 19, "wild": {"cur": null, "diff": 0, "gold": 0, "gold_max": 1435, "mark": 0}},
+            "catalog": {"items": {}, "wild": {"level": 5, "mark_day": 30, "heroes": ["garen", "akali"], "diff": [{"name": "青铜"}, {"name": "白银"}]}},
+        })));
+        let (seen, asked) = channel();
+        let told = farm.clone();
+        let server = game(move |route, body| {
+            let mut farm = told.lock().unwrap();
+            farm["now"] = json!(now());
+            if route.is_empty() {
+                return farm.clone();
+            }
+            let _ = seen.send(body.clone());
+            farm["me"]["wild"]["cur"] = Value::Null;
+            json!({"ok": true, "state": *farm})
+        });
+        let ((began, battles), (tell, told)) = (channel(), channel());
+        let (began, told) = (Mutex::new(began), Mutex::new(told));
+        let play = move |order: &wild::Order, stop: &AtomicBool| {
+            began.lock().unwrap().send(order.clone()).unwrap();
+            loop {
+                match told.lock().unwrap().recv_timeout(Duration::from_millis(5)) {
+                    Ok(ending) => return ending,
+                    Err(_) if stop.load(SeqCst) => {
+                        std::thread::sleep(Duration::from_millis(300)); // The page has to tell the game first
+                        return Ok(wild::Ending { time: 60.0, ..Default::default() });
+                    }
+                    Err(_) => {}
+                }
+            }
+        };
+        let config = Config { farm_url: format!("{FARM_PREFIX}test"), wild: true, ..Default::default() };
+        let state: State = Arc::new(Mutex::new(Shared { slot, config, ..Default::default() }));
+        let fighter = Fighter::with(Arc::new(play));
+        (Bot { server, fighter, screen_taken: || false, ..Bot::new(state).unwrap() }, farm, battles, tell, asked)
+    }
+
+    /// Checks the farm until its battle is over.
+    fn check_until_over(bot: &mut Bot) {
+        let since = Instant::now();
+        while lock(&bot.state).battle.is_some() {
+            assert!(since.elapsed() < SOON, "the battle does not end");
+            bot.check().unwrap();
+        }
+    }
+
+    #[test]
+    fn fights_beside_the_farm_and_writes_down_how_it_went() {
+        let (mut bot, farm, battles, tell, asked) = warrior(121);
+        bot.check().unwrap();
+        let order = battles.recv_timeout(SOON).expect("a battle begins");
+        assert_eq!((order.url, order.hero, order.level), (format!("{FARM_PREFIX}test"), "阿卡丽".into(), "青铜".into()));
+        assert_eq!(lock(&bot.state).battle.as_ref().map(|(battle, _)| battle.clone()), Some("用阿卡丽打青铜".into()));
+        farm.lock().unwrap()["me"]["wild"]["cur"] = json!({"id": "w1", "seen": now()});
+        bot.check().unwrap();
+        assert!(lock(&bot.state).battle.is_some() && entries(&bot).is_empty(), "the farm goes on meanwhile");
+        let after = json!({"cur": null, "diff": 1, "gold": 612, "gold_max": 1435, "mark": 10});
+        farm.lock().unwrap()["me"]["wild"] = after;
+        tell.send(Ok(wild::Ending { won: true, time: 905.0, ..Default::default() })).unwrap();
+        check_until_over(&mut bot);
+        assert_eq!(entries(&bot), ["峡谷狂潮：用阿卡丽打赢青铜，得 612 金币、10 枚徽记，用时 15 分 5 秒"]);
+        assert!(battles.try_recv().is_err(), "it rests before the next one");
+        assert!(asked.try_recv().is_err(), "only the page tells the game how it went");
+        let _ = std::fs::remove_file(log_file(121));
+    }
+
+    #[test]
+    fn lets_the_other_heroes_fight_with_the_second_switch() {
+        let (mut bot, farm, battles, tell, _asked) = warrior(139);
+        lock(&bot.state).config.wild_heroes = true;
+        farm.lock().unwrap()["me"]["wild"]["diff"] = json!(2);
+        farm.lock().unwrap()["me"]["wild"]["wins"] = json!({"akali": 2});
+        bot.check().unwrap();
+        let order = battles.recv_timeout(SOON).unwrap();
+        assert_eq!((order.hero.as_str(), order.level.as_str()), ("盖伦", "青铜"));
+        farm.lock().unwrap()["me"]["wild"]["wins"] = json!({"akali": 2, "garen": 1});
+        tell.send(Ok(wild::Ending { won: true, time: 905.0, ..Default::default() })).unwrap();
+        check_until_over(&mut bot);
+        assert_eq!(entries(&bot), ["峡谷狂潮：用盖伦打赢青铜，今天的奖励已经领满，用时 15 分 5 秒，通关的英雄 2/2"]);
+        let _ = std::fs::remove_file(log_file(139));
+    }
+
+    #[test]
+    fn begins_no_battle_that_would_disturb() {
+        let soon = || json!({"on": false, "start": now() + 1200.0, "end": now() + 1800.0});
+        let set: [(usize, &dyn Fn(&mut Bot, &mut Value, bool)); 6] = [
+            (125, &|bot, _, on| lock(&bot.state).config.wild = !on),
+            (126, &|bot, _, on| lock(&bot.state).update_waits = on),
+            (127, &|bot, _, on| bot.screen_taken = if on { || true } else { || false }),
+            (128, &|bot, farm, on| {
+                lock(&bot.state).config.contest = true;
+                farm["contest"] = if on { soon() } else { Value::Null };
+            }),
+            (140, &|_, farm, on| farm["me"]["pending_cast"] = if on { json!({"id": "c1"}) } else { Value::Null }),
+            (141, &|_, farm, on| farm["me"]["dive"] = json!({"cur": if on { json!({"deadline": now() + 60.0}) } else { Value::Null }})),
+        ];
+        for (slot, reason) in set {
+            let (mut bot, farm, battles, _tell, _asked) = warrior(slot);
+            reason(&mut bot, &mut farm.lock().unwrap(), true);
+            bot.check().unwrap();
+            assert!(!bot.fighter.is_fighting(), "{slot}");
+            reason(&mut bot, &mut farm.lock().unwrap(), false);
+            bot.check().unwrap();
+            battles.recv_timeout(SOON).expect("nothing is in the way any more");
+        }
+    }
+
+    #[test]
+    fn neither_fishes_nor_dives_while_the_page_is_on_its_way_into_a_battle() {
+        let (mut bot, farm, battles, _tell, _) = warrior(142);
+        let ((seen, asked), told) = (channel(), farm.clone());
+        bot.server = game(move |route, body| {
+            seen.send(if route.is_empty() { "look".to_owned() } else { menu::text(&body["action"]).to_owned() }).unwrap();
+            if route.is_empty() { told.lock().unwrap().clone() } else { json!({"ok": false, "msg": "不行"}) }
+        });
+        {
+            let config = &mut lock(&bot.state).config;
+            (config.fish, config.dive) = (true, true);
+        }
+        bot.refused.insert("潜水".into(), Instant::now() + REFUSED_WAIT); // No page opens in this test
+        {
+            let farm = &mut *farm.lock().unwrap();
+            farm["me"]["casts_left"] = json!(5);
+            farm["me"]["dive"] = json!({"level": 5, "left": 1, "cur": null});
+            farm["catalog"]["spots"] = json!([{"id": "pond", "level": 1}]);
+        }
+        bot.check().unwrap();
+        battles.recv_timeout(SOON).unwrap();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["look"]);
+        farm.lock().unwrap()["me"]["wild"]["cur"] = json!({"id": "w1", "seen": now()});
+        assert_eq!(bot.check().unwrap_err(), "钓鱼：不行");
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["look", "look", "cast"], "it looks once more before a dive");
+        let _ = std::fs::remove_file(log_file(142));
+    }
+
+    #[test]
+    fn begins_no_battle_that_a_contest_would_cut_short() {
+        for (slot, minutes, begins) in [(135, 28.0, false), (136, 33.0, true)] {
+            let (mut bot, farm, _battles, _tell, _asked) = warrior(slot);
+            lock(&bot.state).config.contest = true;
+            farm.lock().unwrap()["contest"] = json!({"on": false, "start": now() + 60.0 * minutes, "end": now() + 60.0 * (minutes + 10.0)});
+            bot.check().unwrap();
+            assert_eq!(bot.fighter.is_fighting(), begins, "{minutes} minutes before a contest");
+            let _ = std::fs::remove_file(log_file(slot));
+        }
+    }
+
+    #[test]
+    fn leaves_a_battle_when_the_player_or_a_contest_wants_that() {
+        let reasons: [(usize, fn(&mut Shared, &mut Value)); 3] = [
+            (129, |shared, _| shared.config.wild = false),
+            (130, |shared, farm| {
+                shared.config.contest = true;
+                farm["contest"] = json!({"on": false, "start": now() + 60.0, "end": now() + 660.0});
+            }),
+            (131, |shared, farm| {
+                shared.config.treasure = true;
+                farm["dig"] = json!({"on": false, "start": now() + 80.0, "end": now() + 660.0});
+            }),
+        ];
+        for (slot, reason) in reasons {
+            let (mut bot, farm, battles, _tell, _asked) = warrior(slot);
+            bot.check().unwrap();
+            battles.recv_timeout(SOON).unwrap();
+            reason(&mut lock(&bot.state), &mut farm.lock().unwrap());
+            check_until_over(&mut bot);
+            assert_eq!(entries(&bot).last().unwrap(), "峡谷狂潮：用阿卡丽在青铜坚持了 1 分 0 秒，今天的奖励已经领满", "{slot}");
+            let _ = std::fs::remove_file(log_file(slot));
+        }
+    }
+
+    #[test]
+    fn rests_for_a_new_version_only_after_it_has_left_the_battle() {
+        let (bot, _farm, battles, _tell, _asked) = warrior(132);
+        let state = bot.state.clone();
+        let (wake, woken) = channel();
+        let worker = std::thread::spawn(move || bot.run("已更新到 1.0.1", woken));
+        battles.recv_timeout(SOON).expect("a battle begins");
+        lock(&state).leaving = true;
+        wake.send(()).unwrap();
+        let since = Instant::now();
+        while !lock(&state).resting {
+            assert!(since.elapsed() < SOON, "it never comes to rest");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(lock(&state).battle.is_none());
+        assert!(lock(&state).log.iter().any(|entry| entry.contains("峡谷狂潮：用阿卡丽在青铜坚持了")), "the battle is over and written down");
+        drop(wake);
+        worker.join().unwrap();
+        let _ = std::fs::remove_file(log_file(132));
+    }
+
+    #[test]
+    fn ends_a_battle_that_everybody_has_left() {
+        let (mut bot, farm, battles, _tell, asked) = warrior(133);
+        farm.lock().unwrap()["me"]["wild"]["cur"] = json!({"id": "w7", "seen": now() - 60.0});
+        bot.check().unwrap();
+        assert!(asked.try_recv().is_err() && battles.try_recv().is_err(), "the player may be fighting");
+        farm.lock().unwrap()["me"]["wild"]["cur"]["seen"] = json!(now() - 200.0);
+        bot.check().unwrap();
+        // Like the page, it says nothing about how the battle went. The game counts what it had heard.
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [json!({"action": "wild_end", "id": "w7", "late": true})]);
+        assert_eq!(entries(&bot), ["峡谷狂潮：结算了没打完的一局"]);
+        let _ = std::fs::remove_file(log_file(133));
+    }
+
+    #[test]
+    fn a_battle_that_failed_is_tried_again_later() {
+        let (mut bot, _farm, battles, tell, _asked) = warrior(134);
+        bot.check().unwrap();
+        battles.recv_timeout(SOON).unwrap();
+        tell.send(Err("网页停住了".into())).unwrap();
+        check_until_over(&mut bot);
+        assert_eq!(entries(&bot), ["峡谷狂潮：网页停住了，过会儿再试"]);
+        bot.check().unwrap();
+        assert!(battles.try_recv().is_err());
+        let _ = std::fs::remove_file(log_file(134));
+    }
+
     #[test]
     fn stays_off_the_island_without_the_switch() {
         let host = Host::new(now() - 2.0, [540.0, 60.0], 1.2, 8, |most, _| most <= 3, 4);
@@ -3139,18 +4130,28 @@ mod tests {
         let mut bot = Bot { server, ..Bot::new(state.clone()).unwrap() };
         let jobs = || vec![menu::act("收获", json!({"action": "harvest"}))];
         let start = now() + 10.0;
-        bot.treasure = Some((start, start + 600.0));
+        bot.treasure = Some([start, start + 540.0, start + 600.0]);
         assert!(bot.called());
         bot.run_jobs(jobs(), &json!({})).unwrap();
         bot.watch_neighbors().unwrap();
         assert!(asked.try_recv().is_err(), "all of it can wait");
 
         // Later on there is time for short work, but not for a trip.
-        bot.treasure = Some((start + 45.0, start + 645.0));
+        bot.treasure = Some([start + 45.0, start + 585.0, start + 645.0]);
         assert!(!bot.called() && bot.quiet_for(20.0) && !bot.quiet_for(TRIP_TIME));
+        // The same goes for the big chest, for which the farm comes back. After that it is done.
+        let began = start - 500.0;
+        bot.hunted = Some((began, false));
+        bot.treasure = Some([began, start + 45.0, start + 105.0]);
+        assert!(!bot.called() && bot.quiet_for(20.0) && !bot.quiet_for(TRIP_TIME));
+        bot.treasure = Some([began, start, start + 60.0]);
+        assert!(bot.called());
+        bot.hunted = Some((began, true));
+        assert!(!bot.called() && bot.quiet_for(TRIP_TIME));
         lock(&state).config.treasure = false;
+        bot.treasure = Some([start + 45.0, start + 585.0, start + 645.0]);
         assert!(bot.quiet_for(TRIP_TIME), "it does not take part");
-        bot.treasure = Some((start, start + 600.0));
+        bot.treasure = Some([start, start + 540.0, start + 600.0]);
         assert!(!bot.called());
         bot.run_jobs(jobs(), &json!({})).unwrap();
         assert_eq!(asked.try_recv().unwrap(), "/act");
@@ -3161,12 +4162,19 @@ mod tests {
     fn no_new_version_takes_over_when_a_treasure_contest_is_about_to_begin() {
         let config = Config { treasure: true, ..Default::default() };
         let state: State = Arc::new(Mutex::new(Shared { config, ..Default::default() }));
-        let bot = Bot::new(state.clone()).unwrap();
+        let mut bot = Bot::new(state.clone()).unwrap();
         let farm = |start: f64| json!({"now": now(), "me": {"plots": []}, "contest": {"on": false}, "dig": {"start": start, "end": start + 600.0}});
         bot.apply(&farm(now() + 300.0));
         assert_eq!(lock(&state).contest, "");
         bot.apply(&farm(now() + 60.0));
         assert_eq!(lock(&state).contest, "挖宝大赛马上开始");
+        // Neither does one while the farm waits for the big chest.
+        for (left, done, told) in [(300.0, false, ""), (60.0, false, "大宝箱马上出来"), (60.0, true, "")] {
+            let start = now().ceil() + left - 540.0;
+            bot.hunted = Some((start, done));
+            bot.apply(&farm(start));
+            assert_eq!(lock(&state).contest, told, "{left} s before it, done: {done}");
+        }
         lock(&state).config.treasure = false;
         bot.apply(&farm(now() + 60.0));
         assert_eq!(lock(&state).contest, "");

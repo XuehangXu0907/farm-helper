@@ -16,6 +16,7 @@ const NEARLY: f64 = 0.1;
 const YEAR: f64 = 4.0; // Seasons. An animal lives for about ten days, and a year of the game has twelve
 /// What orders pay for each point of the daily limit, before the trade perk. The 27 orders seen so far paid 1.75 to 2.43.
 const ORDER_PAY: f64 = 2.0;
+const NEW_HERO: f64 = 1.0; // Gold a day that one more hero is worth for the rewards that the game pays for a collection
 
 /// One use of a plot, from sowing until it is free again.
 pub struct Round {
@@ -327,6 +328,22 @@ impl<'a> Worth<'a> {
     /// Gold a minute of a pen with an animal that has to be bought for it, less its price.
     pub fn animal_bought(&self, info: &Value) -> f64 {
         self.animal_for_life(&json!({"kind": info["id"]})) - part(&info["price"]) / (ANIMAL_DAYS * DAY)
+    }
+
+    /// Gold a day that the next level of a hero adds, and the shards that are still missing for it. The first level unlocks the
+    /// hero. None at the highest one.
+    pub fn hero_level(&self, id: &str) -> Option<(f64, i64)> {
+        let (hero, rules) = (&self.me["hero"], &self.catalog["hero"]);
+        let level = number(&hero["have"][id]);
+        let price = if level == 0 { &rules["unlock"] } else { &rules["up"][level as usize - 1] };
+        let price = Some(number(price)).filter(|price| *price > 0 && level < number(&rules["max_lv"]).max(1))?;
+        let perk = &rules["roles"][text(&rules["role"][id])]["perk"];
+        // Each bonus has a limit. Beyond it, one more hero only counts for the collection.
+        let is_full = rules["cap"].as_f64().is_some_and(|cap| part(&hero["bonus"][text(perk)]) >= cap - 1e-9);
+        let bonus = self.bonus(text(perk));
+        let gold = if is_full { 0.0 } else { self.perk(&json!({"id": perk, "bonus": bonus, "next_bonus": bonus + part(&rules["per_lv"])})) };
+        let collection = if level == 0 { NEW_HERO } else { 0.0 };
+        Some((gold + collection, (price - number(&hero["sh"][id])).max(0)))
     }
 
     /// Gold a day that the next level of a perk adds. None for perks whose use nobody can tell.

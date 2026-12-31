@@ -3,11 +3,13 @@
 use super::*;
 use crate::autostart::tests::Computer;
 use crate::bot::{Config, Crop, Neighbor, Plot};
+use crate::changes::{self, Fresh};
 use crate::costs;
 use crate::home;
 use crate::income;
 use crate::lang::Language;
 use crate::menu::Place;
+use crate::news::{News, Update};
 use crate::theme;
 use crate::thefts::Theft;
 use crate::update::{Ask, Release, Stage, VERSION};
@@ -20,10 +22,12 @@ const WIDTHS: [f32; 4] = [820.0, 1060.0, 1450.0, 1900.0];
 /// The scale of the screen. Letters are a little wider at some of them.
 const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
 /// What the list on the left opens.
-const EVERY_PAGE: [&str; 13] =
-    ["总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "邻居", "奖励和升级", "收支", "设置"];
+const EVERY_PAGE: [&str; 16] = [
+    "总览", "全部开关", "菜地", "牧场", "加工坊", "订单", "买卖", "钓鱼", "矿洞和潜水", "峡谷狂潮", "城镇", "邻居", "奖励和升级", "收支", "游戏更新",
+    "设置",
+];
 /// Each switch with the setting that it must change.
-const SWITCHES: [(&str, &str); 42] = [
+const SWITCHES: [(&str, &str); 45] = [
     ("收获", "harvest"), ("播种", "plant"), ("浇水", "water"), ("施肥", "fertilize"), ("买肥料", "buy_fertilizer"),
     ("先种订单缺的菜", "plant_for_orders"), ("开新地", "buy_plots"), ("采集和打扫", "gather"), ("抓虫", "bugs"),
     ("照看动物", "tend_animals"), ("喂零食", "treats"), ("买动物、扩栏位", "buy_animals"), ("换更好的动物", "swap_animals"),
@@ -32,10 +36,17 @@ const SWITCHES: [(&str, &str); 42] = [
     ("卖给求购的人", "sell_wanted"), ("交公会订单", "club"),
     ("卖掉多余的", "sell_spare"), ("自动钓鱼", "fish"), ("溜大鱼", "land_big_fish"), ("钓鱼大赛", "contest"), ("海钓大赛", "sea_contest"),
     ("挖矿", "mine"),
-    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"),
+    ("下矿前吃面包", "mine_food"), ("自动潜水", "dive"), ("挖宝大赛", "treasure"), ("城镇日常", "towns"),
+    ("自动打峡谷", "wild"), ("每个英雄都通关", "wild_heroes"),
     ("偷菜", "steal"), ("帮邻居浇水", "help"), ("自动加好友", "friends"), ("给好友拉屎", "poop"),
     ("领奖励", "claim_rewards"), ("凑每日任务的货", "tasks"), ("捐给博物馆", "donate"), ("买升级", "upgrade"),
     ("解锁英雄", "heroes"), ("去健身房", "gym"),
+];
+
+/// The heroes of the battles, as the game calls them.
+const HEROES: [&str; 21] = [
+    "garen", "darius", "yasuo", "lux", "annie", "veigar", "zed", "akali", "katarina", "leesin", "amumu", "rumble", "ahri", "orianna", "ziggs",
+    "masteryi", "diana", "ekko", "draven", "sivir", "jinx",
 ];
 
 struct Window {
@@ -154,7 +165,11 @@ impl Window {
     /// Opens the lists that are folded away.
     fn unfold(&mut self) {
         let without_numbers = |text: &str| text.replace(|c: char| c.is_ascii_digit(), "");
-        let titles = ["现在做不了的 1 项", "名单，1 人"].map(|title| without_numbers(&say(title)));
+        let mut titles: Vec<String> = ["现在做不了的 1 项", "名单，1 人", "另外 1 句"].map(say).into();
+        let news = lock(&self.app.farms[self.app.current].state).news.clone();
+        titles.extend(news.lock().updates.iter().map(news::title_of_update));
+        titles.extend(news.lock().notices.iter().map(news::title_of_notice));
+        titles.iter_mut().for_each(|title| *title = without_numbers(title));
         let is_title = |text: &str| titles.contains(&without_numbers(text));
         let lists = self.texts().iter().filter(|(text, _)| is_title(text)).count();
         for i in 0..lists {
@@ -207,9 +222,33 @@ fn wheat() -> Config {
 const INCOME: &str = "每块地 0.27 金币（小麦），每台机器 0.24（面包），每个栏位 0.15";
 const LIMIT: &str = "还剩 591/729 点，08:00 恢复";
 
+/// Two towns with people in them, where everything has begun: errands of every kind, the buildings, both games and the shop.
+fn towns(game: &mut Value, catalog: &mut Value) {
+    let person = |name: &str, likes: &[&str]| json!({"name": name, "hero": "sona", "likes": likes});
+    let folk = |list: Value| {
+        json!({"jobs_day": 3, "hearts": [4, 12, 22], "reward": [[["compost", 3]], [["shard", 1]], [["treat", 5], ["compost", 3]]], "gifts": ["crop", "product"],
+            "add": {"talk": 1, "love": 3, "ok": 1, "job": 4}, "list": list})
+    };
+    catalog["folk"] = folk(json!({"lux": person("拉克丝", &["egg", "goose_down", "honey_jelly"]), "quinn": person("奎因", &["wheat"]), "galio": person("加里奥", &["carrot"])}));
+    let folk_of_zaun = folk(json!({"ekko": person("艾克", &["egg"])}));
+    catalog["zaun"] = json!({"name": "祖安", "token": {"id": "silver_wheel", "name": "银轮"}, "heroes": ["sona"], "folk": folk_of_zaun,
+        "works": [{"id": "z_lift", "name": "尖啸升降机"}, {"id": "z_lab", "name": "炼金实验室"}, {"id": "z_pump", "name": "彭斯卡泵站"}],
+        "lab": {"names": ["绿萤液", "紫晶粉", "琥珀油", "红磷", "蓝盐", "灰汞"], "pick": 4, "tries": 7, "wheel": [4, 2], "gifts": [["compost", 5]]},
+        "shop": [{"id": "z_shard", "kind": "zshard", "n": 1, "cost": 4, "week": 5, "name": "祖安英雄碎片"}, {"id": "treat", "kind": "supply", "n": 5, "cost": 3, "name": "动物零食"}]});
+    let job = |kind: &str, gold: i64| json!({"k": kind, "gold": gold, "xp": 24, "on": false, "done": false});
+    let mut jobs = json!({"lux": job("bring", 1299), "quinn": job("find", 99), "galio": job("word", 99)});
+    (jobs["lux"]["item"], jobs["lux"]["n"], jobs["quinn"]["spots"], jobs["galio"]["to"]) = (json!("honey_jelly"), json!(20), json!([[1, 620, 150], [2, 388, 700]]), json!("quinn"));
+    let here = |today: Value, jobs: Value| json!({"today": today, "host": null, "dealer": null, "talk": [], "gift": [], "jobs": jobs, "p": {"lux": 7, "quinn": 40}});
+    game["day_end"] = json!(18_000.0);
+    game["me"]["folk"] = here(json!(["lux", "quinn", "galio"]), jobs);
+    game["zaun"] = json!({"name": "祖安", "done": ["z_lift", "z_lab", "z_pump"], "lift": false, "wheel": 5, "shop": {"buys": {}, "own": []}, "folk": here(json!(["ekko"]), json!({})),
+        "lab": {"state": "new", "tries": [], "gold": 60, "paid": true},
+        "pump": {"no": 1, "max": 3, "gold": 20, "paid": true, "grid": {"w": 2, "h": 1, "k": "II", "inn": 0, "outs": [0], "r": "10"}, "city": {"got": 120, "goal": 300, "until": 0, "can": false}}});
+}
+
 /// A farm with something on every page: things to do, a long order, and offers that are not possible.
 fn game() -> (Value, Value) {
-    let game = json!({"now": 100.0, "gold": 300, "neighbors": [{"pid": "a", "farm_name": "甲的农场", "name": "甲", "level": 3, "friend": true}],
+    let mut game = json!({"now": 100.0, "gold": 300, "neighbors": [{"pid": "a", "farm_name": "甲的农场", "name": "甲", "level": 3, "friend": true}],
         "friends": {"count": 1, "max": 50, "in": [{"pid": "c", "farm_name": "丙的农场", "name": "一个名字特别特别长长到一行里怎么也放不下的陌生人", "level": 12}],
             "out": [{"pid": "d", "farm_name": "", "name": "丁", "level": 9}, {"pid": "e", "farm_name": "一座名字特别特别长长到一行里怎么也放不下的农场", "name": "戊", "level": 21}]},
         "wants_market": [{"pid": "a", "name": "一个名字特别特别长长到一行里怎么也放不下的邻居", "slot": 0, "item": "goose_down", "n": 2, "price": 9},
@@ -220,9 +259,10 @@ fn game() -> (Value, Value) {
             "pens": [{"animal": "hen", "fed_at": 1.0, "ready_at": 5.0, "patted": true}, {"animal": "hen", "fed_at": 1.0, "ready_at": 3700.0, "patted": true}, null],
             "workshop": {"slots": [{"recipe": "honey_jelly", "at": 1.0, "ready_at": 900.0}, null], "next_slot": {"price": 1330, "level": 10}},
             "wants": [{"item": "egg", "n": 12, "price": 7, "got": 3}], "forage": {"spawns": [{"slot": 1, "kind": "forage", "item": "egg"}]},
-            "mine": {"level": 5}, "dive": {"level": 5}, "ship": {"here": true, "leave_at": 9000.0, "bonus": 54, "crates": [{"item": "egg", "n": 40, "gold": 60}]},
+            "mine": {"level": 5}, "dive": {"level": 5}, "wild": {"diff": 1, "wins": {"akali": 3, "masteryi": 1}, "gold": 1170, "gold_max": 1435, "mark": 6, "up": {"luck": 3}, "best": {"score": 11973}},
+            "items": {"rift_mark": 7}, "ship": {"here": true, "leave_at": 9000.0, "bonus": 54, "crates": [{"item": "egg", "n": 40, "gold": 60}]},
             "orders": [{"slot": 0, "id": "a", "ready": true, "gold": 1437, "value": 9, "items": {"egg": 4, "honey_jelly": 12, "goose_down": 13}}]}});
-    let catalog = json!({"feed_price": 1, "perks": [{"id": "soil", "name": "沃土", "desc": "每茬多收"}],
+    let mut catalog = json!({"feed_price": 1, "perks": [{"id": "soil", "name": "沃土", "desc": "每茬多收"}],
         "items": [{"id": "egg", "name": "鸡蛋", "today": 1}, {"id": "honey_jelly", "name": "蜜糖果冻", "today": 30}, {"id": "goose_down", "name": "鹅绒", "today": 1},
             {"id": "wheat", "name": "小麦", "today": 1}, {"id": "carrot", "name": "胡萝卜", "today": 1}],
         "crops": [{"id": "wheat", "name": "小麦", "level": 1, "minutes": 10, "yield": 2, "seed": 1}, {"id": "carrot", "name": "胡萝卜", "level": 1, "minutes": 30, "yield": 3, "seed": 2}],
@@ -230,8 +270,13 @@ fn game() -> (Value, Value) {
         "pets": [{"id": "cat", "name": "小猫", "desc": "钓到稀有、史诗、传说的概率 +4%", "level": 3, "price": 200}],
         "supplies": [{"id": "treat", "name": "动物零食", "price": 8, "pack": 5, "level": 3, "desc": "喂给动物，提升好感，每只每天一次"},
             {"id": "compost", "name": "肥料", "price": 5, "pack": 5, "level": 1, "desc": "撒在生长中的作物上，剩余时间 -30%，每茬限用一次"}],
+        "wild": {"level": 3, "mark_day": 30, "token": "rift_mark", "heroes": HEROES, "diff": [{"name": "青铜", "score": 1.0}, {"name": "白银", "score": 1.5}],
+            "up": [{"id": "dmg", "name": "力量", "per": 0.05, "max": 5, "unit": "%", "desc": "伤害", "costs": [200, 600, 1200, 2100, 3300]},
+                {"id": "luck", "name": "幸运", "per": 0.08, "max": 3, "unit": "%", "desc": "四选一和额外奖励的几率", "costs": [300, 600, 1200]}],
+            "shop": [{"id": "hshard", "kind": "shard", "n": 1, "cost": 4, "week": 10, "name": "万能碎片"}, {"id": "treat", "kind": "supply", "n": 5, "cost": 20, "name": "动物零食"}]},
         "fishing": {"baits": [{"id": "crumbs", "name": "面团饵", "src": "bread", "need": 1, "makes": 5, "desc": "不会钓到垃圾，鱼更重更值钱"}], "bait_src": {"bread": "面包"}},
         "animals": [{"id": "hen", "name": "鸡", "level": 1, "price": 5, "hours": 2, "product": "egg", "count": 1, "feed": 1}, {"id": "cow", "name": "奶牛", "level": 8, "price": 5, "hours": 2, "product": "egg", "count": 1, "feed": 1}]});
+    towns(&mut game, &mut catalog);
     (game, catalog)
 }
 
@@ -240,6 +285,7 @@ fn busy_farm(slot: usize, name: &str) -> ((State, Sender<()>), Receiver<()>) {
     let (game, catalog) = game();
     let mut shared = lock(&farm.0);
     shared.menu = crate::menu::sections(&game, &catalog, &wheat());
+    shared.catalog = catalog;
     shared.level = 4;
     shared.gold = 300;
     shared.neighbors = vec![Neighbor { pid: "a".into(), label: "甲的农场 (一个名字特别特别长长到一行里怎么也放不下的邻居)".into(), level: 3, dog: true, ..Default::default() }];
@@ -259,9 +305,48 @@ fn busy_farm(slot: usize, name: &str) -> ((State, Sender<()>), Receiver<()>) {
     shared.pens = vec![place("hen", "鸡", Some(-5.0)), long_name, place("cow", "奶牛", None), young, Place::default()];
     shared.machines = vec![place("jam", "草莓酱", Some(290.0)), place("cake", "草莓蛋糕", Some(5930.0)), place("bread", "面包", Some(-1.0)), Place::default()];
     shared.log.push_front(format!("{}|收获：收了 小麦 ×6", now() as i64));
+    tell_news(&shared.news, str::to_owned);
     drop(shared);
     trade_today(&farm.0);
     (farm, worker)
+}
+
+const DAY: i64 = 86_400;
+
+/// Three updates and three announcements that the player has seen, with texts of every length. `foreign` changes the words that
+/// come from the game.
+fn tell_news(news: &News, foreign: fn(&str) -> String) {
+    let time = now() as i64;
+    let notice = |id: i64, title: &str, text: &str| json!({"id": id, "at": time - (9 - id) * DAY, "title": foreign(title), "text": foreign(text)});
+    news.announce(&json!([
+        notice(3, "🏝️ **托子的小警察农场 · 沙漠绿洲开了**", "**骆驼**来了\n\n- 每天能骑一次\n- 骆驼每天要喝三次水，忘了喂水它就自己走回城镇去了，再要骑得重新花金币把它请回来"),
+        notice(2, "一条标题特别特别长长到一行里怎么也放不下的公告，里面说的是骆驼每天要喝三次水和能骑几次", "骆驼每天要喝三次水"),
+        notice(1, "托子的小警察农场 · 骆驼", "每天能骑一次"),
+    ]));
+    let rules = |new: bool| {
+        let camels = |count: usize| (0..count).map(|n| json!({"id": n, "name": format!("{} {n}", foreign("骆驼"))})).collect::<Vec<_>>();
+        let (wheat, bread, text) = if new { ((17.5, 2), json!({"wheat": 3, "egg": 1}), "每天能骑一次") } else { ((20.0, 1), json!({"wheat": 2}), "骆驼每天要喝三次水") };
+        json!({"feed_price": if new { 2 } else { 1 }, "items": [{"id": "wheat", "name": "小麦"}, {"id": "egg", "name": "鸡蛋"}],
+            "crops": {"wheat": {"name": "小麦", "minutes": wheat.0, "seed": wheat.1}}, "recipes": [{"id": "bread", "name": "面包", "needs": bread}],
+            "bugs": camels(if new { 20 } else { 1 }), "folk": if new { json!({"jobs_day": 3}) } else { json!({}) }, "gym": {"x": if new { 1 } else { 2 }},
+            "decos": if new { json!([]) } else { json!(camels(2)) }, "perks": [{"id": "soil", "name": if new { "沃土" } else { "丰收" }}],
+            "pets": [{"id": "cat", "name": "小猫", "desc": foreign(text)}], "race": {"tip": if new { json!(foreign(text)) } else { Value::Null }},
+            "town": {"tip": if new { Value::Null } else { json!(foreign(text)) }}, "contest": {"show": camels(if new { 0 } else { 14 })},
+            "drinks": if new { json!([{"name": foreign("骆驼"), "desc": foreign(text)}, {"name": "啤酒花", "level": 5}]) } else { json!([]) },
+            "tasks": (0..12).map(|n| json!({"id": n, "name": "小麦", "gold": if new { n } else { n + 1 }})).collect::<Vec<_>>()})
+    };
+    let sentence = |n: usize| match n {
+        0 => (foreign("骆驼每天要喝三次水，忘了喂水它就自己走回城镇去了，再要骑得重新花金币把它请回来"), foreign("骆驼每天要喝三次水")),
+        _ => (format!("{} {n}", foreign("每天能骑一次")), if n % 3 == 0 { foreign("骆驼每天要喝三次水") } else { String::new() }),
+    };
+    let page = Fresh { names: (1..=45).map(|n| format!("{} {n}", foreign("骆驼"))).collect(), texts: (0..15).map(sentence).collect(), more: 78 };
+    let mut known = news.lock();
+    known.updated = time - DAY;
+    known.updates = vec![
+        Update { at: time - DAY, read: true, rules: changes::rules(&rules(false), &rules(true)), page },
+        Update { at: time - 4 * DAY, read: true, rules: vec!["饲料价：1 → 2".into()], page: Fresh::default() },
+        Update { at: time - 9 * DAY, read: true, rules: vec![], page: Fresh { texts: vec![sentence(1)], ..Fresh::default() } },
+    ];
 }
 
 #[test]
@@ -393,7 +478,7 @@ fn the_overview_shows_the_whole_farm() {
 #[test]
 fn every_part_of_the_farm_has_a_place_on_one_page() {
     let (game, catalog) = game();
-    let mut parts: Vec<&str> = crate::menu::sections(&game, &catalog, &wheat()).iter().map(|s| s.title).chain(["挖宝", THEFTS, BALANCE, EARNINGS, SPENDING, AMOUNTS]).collect();
+    let mut parts: Vec<&str> = crate::menu::sections(&game, &catalog, &wheat()).iter().map(|s| s.title).chain(["挖宝", THEFTS, BALANCE, EARNINGS, SPENDING, AMOUNTS, CHANGES, NOTICES]).collect();
     let mut shown: Vec<&str> = PAGES.iter().flat_map(|(_, sides)| sides.iter().copied().flatten()).map(|Part(title, _)| *title).collect();
     (parts.sort_unstable(), shown.sort_unstable());
     assert_eq!(shown, parts);
@@ -419,7 +504,7 @@ fn asks_only_for_what_the_app_will_not_do_itself() {
     assert!(window.shows("要你动手的") && !window.shows("收 1 只"), "the app collects it with the next check");
     let mut config = lock(&state).config.clone();
     (config.gather, config.help, config.collect_crafts, config.friends) = (true, true, true, true);
-    (config.harvest, config.plant) = (true, true);
+    (config.harvest, config.plant, config.towns) = (true, true, true);
     lock(&state).config = config;
     assert!(!window.shows("要你动手的"));
 }
@@ -461,6 +546,9 @@ fn tells_when_the_next_treasure_contest_is_and_how_the_last_one_went() {
     assert!(window.shows("第 14 名，96 分"));
     lock(&state).catalog = json!({"dig": {"join": ["fertilizer", 3]}, "supplies": [{"id": "fertilizer", "name": "肥料"}]});
     assert!(window.shows("第 14 名，96 分，参与奖 肥料 ×3"));
+    lock(&state).treasure = last(json!({"rank": 12, "score": 106, "chests": 20, "gold": 0, "coin": 1}));
+    lock(&state).catalog = json!({"dig": {"join": ["fertilizer", 3]}, "supplies": [{"id": "fertilizer", "name": "肥料"}], "event_token": {"dig": "ev_dig"}, "props": [{"id": "ev_dig", "name": "海盗金币"}]});
+    assert!(window.shows("第 12 名，106 分，参与奖 肥料 ×3，海盗金币 ×1"));
     // The farm is home again while the others still dig.
     let me = json!({"rank": 31, "score": 3, "chests": 1});
     lock(&state).treasure = json!({"start": time - 60, "end": time + 540, "me": me, "last": null});
@@ -473,6 +561,134 @@ fn tells_when_the_next_treasure_contest_is_and_how_the_last_one_went() {
     assert_eq!(count(&mut window), 2, "it is also at the top of every page");
     window.click("钓鱼");
     assert_eq!(count(&mut window), 1, "it has nothing to do with fishing");
+}
+
+#[test]
+fn tells_on_every_page_that_a_battle_is_fought() {
+    for width in WIDTHS {
+        let (farm, _worker) = busy_farm(0, "甲");
+        let state = farm.0.clone();
+        let mut window = Window::new(vec![farm], width);
+        lock(&state).battle = Some(("用盖伦打白银".into(), now() as i64 - 330));
+        let told = "正在用盖伦打白银，已经 5 分钟";
+        let count = |window: &mut Window| window.texts().iter().filter(|(text, _)| text == told).count();
+        window.click("钓鱼");
+        assert_eq!(count(&mut window), 0, "a contest is more important");
+        lock(&state).contest.clear();
+        assert_eq!(count(&mut window), 1, "at the top of every page");
+        for page in ["峡谷狂潮", "总览"] {
+            window.click(page);
+            assert_eq!(count(&mut window), 2, "{page} at width {width}");
+            window.check(page);
+        }
+        lock(&state).battle = None;
+        assert!(window.shows("拿到 1,170/1,435 金币、6/30 枚徽记"), "the overview goes on with today's rewards");
+    }
+}
+
+#[test]
+fn an_update_of_the_game_is_no_alarm() {
+    let calm = "游戏在更新，稍后自动继续";
+    for width in WIDTHS {
+        let (farm, _worker) = busy_farm(0, "甲");
+        let state = farm.0.clone();
+        let mut window = Window::new(vec![farm], width);
+        lock(&state).status = calm.into();
+        lock(&state).log.push_front(format!("{}|{calm}", now() as i64));
+        assert!(window.shows(calm) && window.shows("4 级   300 金币"), "at width {width}");
+        assert!(!window.texts().iter().any(|(text, _)| text.contains("出错") || text.contains("没做完")), "at width {width}");
+        window.check("总览");
+    }
+}
+
+/// The number beside a page in the list at the left.
+fn badge(window: &mut Window, page: &str) -> Option<String> {
+    let found = window.texts();
+    let entry = found.iter().find(|(text, rect)| text == page && rect.right() < LIST_WIDTH).unwrap().1;
+    let number = found.iter().find(|(_, rect)| rect.left() > entry.right() && rect.right() < LIST_WIDTH && rect.y_range().contains(entry.center().y));
+    number.map(|(text, _)| text.clone())
+}
+
+#[test]
+fn tells_about_an_update_of_the_game_until_the_player_had_a_look() {
+    for width in WIDTHS {
+        let ((first, _first_worker), (second, _second_worker)) = (busy_farm(0, "甲"), busy_farm(1, "丙"));
+        let news = lock(&first.0).news.clone();
+        lock(&second.0).news = news.clone();
+        let mut window = Window::new(vec![first, second], width);
+        assert_eq!((window.shows("游戏更新了"), badge(&mut window, "游戏更新")), (false, None), "the player knows all of this");
+        news.lock().updates[0].read = false;
+        assert!(window.shows("游戏更新了") && window.shows("新出现：骆驼 1、骆驼 2、骆驼 3、骆驼 4、骆驼 5 等 45 个"), "{:?}", window.texts());
+        news.announce(&json!([{"id": 4, "at": now(), "title": "**赛骆驼**", "text": "每天两场"}]));
+        for page in EVERY_PAGE.into_iter().filter(|page| *page != "游戏更新") {
+            window.click(page);
+            assert!(window.shows("游戏更新了") && window.shows("公告：赛骆驼"), "{page} at width {width}");
+            assert_eq!(badge(&mut window, "游戏更新").as_deref(), Some("2"));
+            window.check(page);
+        }
+        window.click("看看");
+        assert!(window.shows("赛骆驼") && window.shows("每天两场"), "it opens the page about it");
+        assert_eq!((window.shows("游戏更新了"), badge(&mut window, "游戏更新"), news.lock().unread()), (false, None, 0));
+        window.check("游戏更新");
+        window.click("丙");
+        assert!(!window.shows("游戏更新了"), "it is the same game on every farm");
+        news.lock().updates[1].read = false;
+        assert!(window.shows("饲料价：1 → 2"), "without new words, the first rule tells most");
+        window.click("游戏更新");
+        assert_eq!((window.shows("游戏更新了"), news.lock().unread()), (false, 0));
+    }
+}
+
+#[test]
+fn lists_what_is_different_since_each_update() {
+    let (farm, _worker) = busy_farm(0, "甲");
+    let news = lock(&farm.0).news.clone();
+    let mut window = Window::new(vec![farm], 1900.0);
+    window.click("游戏更新");
+    let moment = |days: i64| {
+        let (day, time) = thefts::local(now() as i64 - days * DAY);
+        format!("{} {time}", thefts::day_name(day, now() as i64))
+    };
+    for text in [&moment(1), "作物：小麦，分钟 20 → 17.5，种子价 1 → 2", "配方：面包，材料 小麦 ×2 → 鸡蛋 ×1、小麦 ×3", "镇民：新增每天的委托（3）", "每天能骑一次 11"] {
+        assert!(window.shows(text), "{text}");
+    }
+    assert!(window.texts().iter().any(|(text, _)| text.starts_with("骆驼 1、骆驼 2、") && text.ends_with("、骆驼 40 等 45 个")));
+    assert!(window.shows("原来：骆驼每天要喝三次水") && window.shows("还有 78 处没有列出来。"));
+    assert!(!window.shows("每天能骑一次 12"), "a long list is folded");
+    window.click("另外 3 句");
+    (0..15).for_each(|_| drop(window.draw(vec![])));
+    assert!(window.shows("每天能骑一次 12") && window.shows("每天能骑一次 14"));
+    // Older ones are folded too, and tell in a line what they brought.
+    window.click(&format!("{}   饲料价：1 → 2", moment(4)));
+    (0..15).for_each(|_| drop(window.draw(vec![])));
+    assert!(window.shows("饲料价：1 → 2") && window.shows(&format!("{}   每天能骑一次 1", moment(9))));
+    // The announcements stand beside them.
+    assert!(window.shows("沙漠绿洲开了") && window.shows("- 每天能骑一次") && !window.shows("骆驼每天要喝三次水"));
+    let state = |window: &mut Window| window.texts().into_iter().map(|(text, _)| text).find(|text| text.starts_with("最近一次更新")).unwrap_or_default();
+    assert_eq!(state(&mut window), "");
+    news.lock().updated += 60;
+    assert!(state(&mut window).ends_with("，没看出改了什么。"));
+    news.lock().trouble = "游戏回复异常（HTTP 502）".into();
+    assert!(window.shows("上次没看成：游戏回复异常（HTTP 502）"));
+    (news.lock().updates, news.lock().trouble) = (vec![], String::new());
+    assert!(state(&mut window).ends_with("。从那以后还没有能列出来的改动。"));
+    (news.lock().notices, news.lock().updated) = (vec![], 0);
+    assert!(window.shows("还没看过游戏的网页。") && window.shows("还没读到公告。"));
+}
+
+#[test]
+fn no_battle_begins_while_a_new_version_waits() {
+    let ((first, _first_worker), (second, _second_worker)) = (farm(0, "甲"), farm(1, "乙"));
+    let states = [first.0.clone(), second.0.clone()];
+    let mut window = Window::new(vec![first, second], 1060.0);
+    let mut waits = |stage: Stage, auto: bool| {
+        window.app.updates = Updates::at(stage, auto).0;
+        window.app.tell_about_update();
+        states.iter().map(|state| lock(state).update_waits).collect::<Vec<_>>()
+    };
+    assert_eq!(waits(Stage::Ready(Release::of("99.0.0")), true), [true, true]);
+    assert_eq!(waits(Stage::Ready(Release::of("99.0.0")), false), [false, false], "it may lie there for weeks");
+    assert_eq!(waits(Stage::default(), true), [false, false]);
 }
 
 #[test]
@@ -547,6 +763,78 @@ fn real_farms_fit(language: Language) {
         }
     }
     println!("{}", Vec::from_iter(said).join("\n"));
+}
+
+/// Paints pages into pictures, to look at them without a window on the screen: FARM_TEST_STATES=file FARM_TEST_PAGES=总览,钓鱼
+/// FARM_TEST_WIDTH=1450 FARM_TEST_PICTURES=folder, and FARM_TEST_NEWS=file for the page about updates.
+#[test]
+#[ignore]
+fn pages_as_pictures() {
+    let ask = |name: &str| std::env::var(name).unwrap_or_default();
+    let game: Value = serde_json::from_str(&std::fs::read_to_string(ask("FARM_TEST_STATES")).unwrap()).unwrap();
+    let (farm, _worker) = farm(0, "甲");
+    if !ask("FARM_TEST_NEWS").is_empty() {
+        lock(&farm.0).news = News::read(ask("FARM_TEST_NEWS").into());
+    }
+    bot::Bot::new(farm.0.clone()).unwrap().apply(&game);
+    lock(&farm.0).status = "运行中".into();
+    let mut window = Window::new(vec![farm], ask("FARM_TEST_WIDTH").parse().unwrap());
+    window.scale = 1.5;
+    lang::choose(Language::ALL.into_iter().find(|language| format!("{language:?}") == ask("FARM_TEST_LANGUAGE")).unwrap_or(Language::Chinese));
+    for page in ask("FARM_TEST_PAGES").split(',') {
+        if page != "总览" {
+            window.click(&say(page));
+        }
+        std::fs::write(std::path::Path::new(&ask("FARM_TEST_PICTURES")).join(format!("{page}.ppm")), picture(&mut window)).unwrap();
+    }
+}
+
+/// What a graphics card would show, as a simple picture file.
+fn picture(window: &mut Window) -> Vec<u8> {
+    let bottom = window.texts().iter().map(|(_, rect)| rect.bottom()).fold(0.0, f32::max) + 20.0;
+    let output = window.draw(vec![]);
+    let scale = output.pixels_per_point;
+    let letters = window.ctx.fonts(|fonts| fonts.image());
+    let letter = |x: f32, y: f32| letters[(x.clamp(0.0, letters.width() as f32 - 1.0) as usize, y.clamp(0.0, letters.height() as f32 - 1.0) as usize)];
+    let [width, height] = [window.width, bottom].map(|size| (size * scale) as usize);
+    let mut pixels = vec![[255.0; 3]; width * height];
+    for part in window.ctx.tessellate(output.shapes, scale) {
+        let egui::epaint::Primitive::Mesh(mesh) = part.primitive else { continue };
+        let clip = Rect::from_min_max(part.clip_rect.min * scale, part.clip_rect.max * scale).intersect(Rect::from_min_size(Pos2::ZERO, Vec2::new(width as f32, height as f32)));
+        for corners in mesh.indices.chunks(3) {
+            let corners = [0, 1, 2].map(|i| mesh.vertices[corners[i] as usize]);
+            let [a, b, c] = corners.map(|corner| corner.pos * scale);
+            let area = |a: Pos2, b: Pos2, c: Pos2| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            let (whole, inside) = (area(a, b, c), Rect::from_points(&[a, b, c]).intersect(clip));
+            if whole == 0.0 || !inside.is_positive() {
+                continue;
+            }
+            for y in inside.top() as usize..(inside.bottom().ceil() as usize).min(height) {
+                for x in inside.left() as usize..(inside.right().ceil() as usize).min(width) {
+                    let at = Pos2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let shares = [area(b, c, at), area(c, a, at), area(a, b, at)].map(|part| part / whole);
+                    if shares.iter().any(|share| *share < 0.0) || !clip.contains(at) {
+                        continue;
+                    }
+                    let mix = |value: &dyn Fn(usize) -> f32| (0..3).map(|i| shares[i] * value(i)).sum::<f32>();
+                    // The four nearest points of the letter.
+                    let (u, v) = (mix(&|i| corners[i].uv.x) * letters.width() as f32 - 0.5, mix(&|i| corners[i].uv.y) * letters.height() as f32 - 0.5);
+                    let (right, below) = (u - u.floor(), v - v.floor());
+                    let near = [(0.0, 0.0, (1.0 - right) * (1.0 - below)), (1.0, 0.0, right * (1.0 - below)), (0.0, 1.0, (1.0 - right) * below), (1.0, 1.0, right * below)];
+                    let paint = |n: usize| {
+                        let shade: f32 = near.iter().map(|(dx, dy, share)| share * letter(u.floor() + dx, v.floor() + dy)[n] as f32 / 255.0).sum();
+                        shade * mix(&|i| corners[i].color[n] as f32)
+                    };
+                    let cover = paint(3) / 255.0;
+                    for (n, value) in pixels[y * width + x].iter_mut().enumerate() {
+                        *value = paint(n) + *value * (1.0 - cover);
+                    }
+                }
+            }
+        }
+    }
+    let head = format!("P6 {width} {height} 255\n").into_bytes();
+    head.into_iter().chain(pixels.into_iter().flatten().map(|value: f32| value.round().clamp(0.0, 255.0) as u8)).collect()
 }
 
 #[test]
@@ -701,6 +989,21 @@ fn ticking_a_neighbor_puts_them_on_the_never_steal_list() {
     assert!(loaded.never_steal.contains("a") && loaded.never_steal.contains("friend"));
     window.click_at(hit);
     assert!(!lock(&state).config.never_steal.contains("a"));
+}
+
+#[test]
+fn explains_how_the_towns_are_judged() {
+    let (farm, _worker) = busy_farm(0, "甲");
+    let state = farm.0.clone();
+    let mut window = Window::new(vec![farm], 1060.0);
+    window.click("城镇");
+    let explained = |window: &mut Window| {
+        let texts = window.texts();
+        ["委托给的钱比货值高才做", "房子由全服一起盖"].map(|start| texts.iter().any(|(t, _)| t.starts_with(start)))
+    };
+    assert_eq!(explained(&mut window), [true; 2]);
+    lock(&state).menu.iter_mut().for_each(|section| section.rows.clear());
+    assert_eq!(explained(&mut window), [false; 2], "there is nothing in the towns yet");
 }
 
 #[test]
@@ -1231,7 +1534,11 @@ fn the_language_can_be_chosen_before_there_is_a_farm() {
 
 /// Exchanges what is made up for these tests, and all names of players, for words that show at once what was not translated.
 fn foreign(text: &str) -> String {
-    const WORDS: [(&str, &str); 14] = [
+    const WORDS: [(&str, &str); 22] = [
+        ("骆驼每天要喝三次水，忘了喂水它就自己走回城镇去了，再要骑得重新花金币把它请回来", "Camels drink three times a day, and one that got no water walks home to the town, where it costs gold to get it back"),
+        ("一条标题特别特别长长到一行里怎么也放不下的公告，里面说的是骆驼每天要喝三次水和能骑几次", "News with a title much too long for a line, about how often a camel drinks and how often you can ride it"),
+        ("托子的小警察农场 · ", ""), ("骆驼每天要喝三次水", "Camels drink three times a day"), ("沙漠绿洲开了", "The oasis is open"),
+        ("每天能骑一次", "One ride a day"), ("**骆驼**来了", "**Camels** are here"), ("骆驼", "Camel"),
         ("一个名字特别特别长长到一行里怎么也放不下的陌生人", "Somebody with a name too long for a line"),
         ("另一个名字特别特别长长到一行里怎么也放不下的邻居", "Another one with a name too long for it"),
         ("一个名字特别特别长长到一行里怎么也放不下的邻居", "Neighbor with a name too long for a line"),
@@ -1255,6 +1562,8 @@ fn foreign_farm() -> ((State, Sender<()>), Receiver<()>) {
     shared.pens.iter_mut().for_each(|pen| pen.name = foreign(&pen.name));
     shared.costs.iter_mut().for_each(|cost| cost.what = foreign(&cost.what));
     shared.incomes.iter_mut().for_each(|income| income.what = foreign(&income.what));
+    shared.news = News::default();
+    tell_news(&shared.news, foreign);
     let time = now() as i64;
     let stolen = ["偷菜：从 Fay 家偷了 3 个玉米", "偷菜：从 Neighbor with a name too long for a line 家偷了 1 个海克斯果"];
     shared.thefts = [86_400 * 9, 0].iter().zip(stolen).map(|(ago, text)| Theft::read(time - ago, text).unwrap()).collect();
@@ -1274,9 +1583,10 @@ fn everything_is_said_in_the_chosen_language() {
         lang::choose(language);
         for (number, width) in (820..=1900).step_by(60).enumerate() {
             let (farm, _worker) = foreign_farm();
-            for status in ["运行中", "正在偷菜…", "出错：收获：农场暂时连不上，过一会儿再试"] {
+            for status in ["运行中", "正在偷菜…", "出错：收获：农场暂时连不上，过一会儿再试", "游戏在更新，稍后自动继续"] {
                 lock(&farm.0).status = status.into();
                 lock(&farm.0).big_fish = status == "运行中";
+                lock(&farm.0).news.lock().updates[0].read = status == "运行中"; // This one shows the banner in the other states
                 let mut window = Window::new(vec![farm.clone()], width as f32).scaled(number);
                 // Everything on the pages is the same in the other states.
                 for page in EVERY_PAGE.iter().take(if status == "运行中" { EVERY_PAGE.len() } else { 1 }) {

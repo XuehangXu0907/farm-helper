@@ -11,7 +11,7 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 const NAME: &str = "FarmHelper"; // Of the folder, among those of all other programs
-const SETTINGS: [&str; 3] = ["language.json", "window.json", "update.json"]; // Besides the files of each farm
+const SETTINGS: [&str; 4] = ["language.json", "window.json", "update.json", "news.json"]; // Besides the files of each farm
 /// Lies in the folder while the files beside the program are still the ones that count.
 const UNFINISHED: &str = "unfinished";
 /// Folders where all kinds of files end up have one of these in their path.
@@ -165,12 +165,13 @@ mod tests {
     }
 
     const SETTINGS: &str = r#"{"farm_url": "https://farm/one", "harvest": true}"#;
-    const FARM: [(&str, &str); 7] = [
+    const FARM: [(&str, &str); 8] = [
         ("config-2.json", r#"{"farm_url": "https://farm/two"}"#),
         ("config.json", SETTINGS),
         ("farm-helper-2.log", "2 second"),
         ("farm-helper.log", "1 first"),
         ("language.json", "\"Chinese\""),
+        ("news.json", "{\"format\":1}"),
         ("update.json", "{\"auto\":false}"),
         ("window.json", "{\"width\":900.0}"),
     ];

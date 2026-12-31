@@ -160,9 +160,14 @@
 鱼竿 | fishing rod | 낚싯대
 挑了{} | picked {} | {} 선택함
 用 {} 解锁了{} | unlocked {2} with {1} | {}으로/로 {} 잠금 해제
+用 {}、{} 解锁了{} | unlocked {3} with {1}, {2} | {}, {}으로/로 {} 잠금 해제
 {}碎片 {#} | {} shards ×{} | {} 조각 {}개
 万能碎片 {#} | wild shards ×{} | 만능 조각 {}개
 万能碎片 +{#} | {} wild shard(s) | 만능 조각 {}개
+{}碎片 ×{#} | {} shards ×{} | {} 조각 {}개
+万能碎片 ×{#} | wild shards ×{} | 만능 조각 {}개
+得 {}碎片 ×{#} | got {} shards ×{} | {} 조각 {}개 획득
+万能 | wild | 만능
 
 # Fishing
 收晚了 | too late | 너무 늦음
@@ -201,3 +206,6 @@
 {}集齐了 | {} complete | {} 모두 모음
 博物馆送你 {#} 金币 | the museum gives you {} gold | 박물관이 {}골드를 줌
 {} 等 {#} 件 | {} and more, {} in all | {} 등 {}개
+{}给了你 {#} 金币 | {} gave you {} gold | {}에게서 {}골드 받음
+{}送了你{} | {} gave you {} | {}에게서 {} 받음
+走近一点再捡 | go closer to pick it up | 더 가까이 가서 줍기

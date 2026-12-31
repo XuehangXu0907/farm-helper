@@ -7,11 +7,14 @@ use crate::bot::{Config, Crop};
 use crate::club;
 use crate::dive;
 use crate::eta::{self, Served, Time};
+use crate::folk::{self, Errand, Town};
 use crate::friends;
 use crate::market;
-use crate::plan::{self, outlook, pairs, SAME_KIND};
+use crate::plan::{self, best_hero, outlook, pairs, SAME_KIND};
 use crate::thefts;
+use crate::wild;
 use crate::worth::{Step, Worth, DAY, GAP};
+use crate::zaun;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -23,6 +26,9 @@ const CLUB: &str = "公会订单";
 /// The part that compares the crops.
 pub const CROPS: &str = "种什么赚得多";
 pub const FRIENDS: &str = "好友";
+pub const RIFT: &str = "峡谷狂潮";
+pub const TOWNSFOLK: &str = "镇民";
+pub const ZAUN: &str = "祖安";
 
 /// One message to the game.
 #[derive(Clone, PartialEq, Debug)]
@@ -229,6 +235,14 @@ pub fn rewards(game: &Value, catalog: &Value) -> Vec<Request> {
     if is_true(&town["supply"]) {
         claim("镇民补给", json!({"action": "town_supply"}));
     }
+    // The lift of the other town brings a basket every day, and clear air a present.
+    let zaun = &game["zaun"];
+    if is_true(&zaun["lift"]) && list(&zaun["done"]).any(|work| work == "z_lift") {
+        claim("升降机的货篮", json!({"action": "z_lift"}));
+    }
+    if is_true(&zaun["pump"]["city"]["can"]) {
+        claim("清风礼包", json!({"action": "pump_gift"}));
+    }
     if number(&game["mail"]["gifts"]) > 0 {
         let body = json!({"op": "claim"});
         found.push(Request { name: "领奖励（信箱）".into(), route: "/mail", body });
@@ -424,6 +438,11 @@ pub fn sections(game: &Value, catalog: &Value, config: &Config) -> Vec<Section> 
         section("鱼饵", lister.baits()),
         section("矿洞", lister.mine()),
         section("潜水", lister.dive()),
+        section(RIFT, lister.rift()),
+        section("峡谷强化", lister.rift_upgrades()),
+        section("徽记商店", lister.rift_shop()),
+        section(TOWNSFOLK, lister.folk()),
+        section(ZAUN, lister.zaun()),
         section("邻居", lister.help()),
         section(FRIENDS, lister.friends()),
         section("奖励", lister.rewards()),
@@ -455,6 +474,148 @@ impl Lister<'_> {
 
     fn enough(&self, wanted: &Value) -> bool {
         needs(wanted).all(|(item, count)| self.has(item) >= count)
+    }
+
+    /// Several goods with how many there are of each. `who` is the hero whose shards they are.
+    fn goods_text(&self, goods: &Value, who: &str) -> String {
+        let name = |id: &str| match id {
+            "shard" => format!("{who}碎片"),
+            "figure" => "小铜像".to_owned(),
+            _ => match self.items.get(id) {
+                Some((name, _)) => (*name).to_owned(),
+                None => list(&self.catalog["supplies"]).find(|s| s["id"] == id).map_or(id, |s| text(&s["name"])).to_owned(),
+            },
+        };
+        list(goods).map(|part| format!("{} ×{}", name(text(&part[0])), number(&part[1]))).collect::<Vec<_>>().join("、")
+    }
+
+    /// What the people of the towns want today, and how much they like the farm.
+    fn folk(&self) -> Vec<Row> {
+        let towns: Vec<Town> = Town::ALL.into_iter().filter(|town| town.folk(self.game).is_object()).collect();
+        if towns.is_empty() {
+            return vec![];
+        }
+        let all: Vec<_> = folk::jobs(self.game).collect();
+        let (done, open): (Vec<_>, Vec<_>) = all.into_iter().partition(|(_, _, job)| is_true(&job["done"]));
+        let detail = format!("做完 {} 件，一天最多 {} 件", done.len(), number(&self.catalog["folk"]["jobs_day"]));
+        let mut rows = vec![row("今天的委托", detail, vec![])];
+        // Those that the app would do come first.
+        let (chosen, worthwhile) = (folk::errands(self.game, self.catalog, self.config), folk::worthwhile(self.game, self.catalog, self.config));
+        let place = |among: &[Errand], who: &str| among.iter().position(|errand| errand.who == who);
+        let mut open: Vec<_> = open.into_iter().map(|(town, who, job)| (place(&worthwhile, who).unwrap_or(usize::MAX), town, who, job)).collect();
+        open.sort_by_key(|(place, ..)| *place);
+        for (_, town, who, job) in open {
+            let wish = match text(&job["k"]) {
+                "bring" => format!("要 {} 个{}，你有 {} 个", number(&job["n"]), self.name(text(&job["item"])), self.has(text(&job["item"]))),
+                "find" => format!("在镇上找 {} 样东西，找到 {} 样", list(&job["spots"]).count(), list(&job["got"]).count()),
+                "word" => format!("给{}带句话", town.name(self.catalog, text(&job["to"]))),
+                _ => "新的委托".to_owned(),
+            };
+            let name = format!("{}的委托", town.name(self.catalog, who));
+            let choice = if place(&chosen, who).is_some() {
+                let ready = job["k"] != "bring" || self.has(text(&job["item"])) >= number(&job["n"]);
+                when(ready, can(Auto::Towns, "去做", Request { name: name.clone(), route: "/errand", body: json!({"who": who}) }))
+            } else if folk::errands_left(self.game, self.catalog) == 0 {
+                cannot("今天满了")
+            } else {
+                cannot(folk::judge(self.game, self.catalog, self.config, job).err().unwrap_or("先做别的"))
+            };
+            let mut detail = format!("{wish}。给 {}", gold(number(&job["gold"])));
+            if let Some((_, cost)) = folk::goods(self.game, self.catalog, self.config, job).filter(|_| job["k"] == "bring") {
+                detail += &format!("，货值 {}", gold(cost.round() as i64));
+            }
+            rows.push(row(name, detail, vec![choice]));
+        }
+        let visits = folk::visits(self.game, self.catalog, self.config, &outlook(self.game, self.catalog, self.config));
+        let talks = visits.iter().filter(|visit| visit.talk).count();
+        let mut gifts: Vec<(&str, i64)> = Vec::new();
+        for item in visits.iter().filter_map(|visit| visit.gift) {
+            match gifts.iter_mut().find(|(known, _)| *known == item) {
+                Some((_, count)) => *count += 1,
+                None => gifts.push((item, 1)),
+            }
+        }
+        let gifts = gifts.iter().map(|(item, count)| format!("{} ×{count}", self.name(item))).collect::<Vec<_>>().join("、");
+        let parts = [(talks > 0).then(|| format!("还能跟 {talks} 个人说话")), (!gifts.is_empty()).then(|| format!("送{gifts}"))];
+        let around = Request { name: "说话和送礼".into(), route: "/folk", body: json!({}) };
+        rows.push(match parts.into_iter().flatten().collect::<Vec<_>>().join("，") {
+            nothing if nothing.is_empty() => row("说话和送礼", "今天都走过了", vec![]),
+            detail => row("说话和送礼", detail, vec![can(Auto::Towns, "走一圈", around)]),
+        });
+        let mut friends = Vec::new();
+        for town in towns {
+            let (folk, rules) = (town.folk(self.game), town.rules(self.catalog));
+            for (who, person) in rules["list"].as_object().into_iter().flatten() {
+                let (points, name) = (number(&folk["p"][who]), text(&person["name"]));
+                let next = list(&rules["hearts"]).map(number).zip(list(&rules["reward"])).find(|(need, _)| *need > points);
+                let detail = match next {
+                    Some((need, goods)) => {
+                        let likes = list(&person["likes"]).map(|item| self.name(text(item))).collect::<Vec<_>>().join("、");
+                        format!("好感 {points}，再有 {} 点送{}。喜欢{likes}", need - points, self.goods_text(goods, name))
+                    }
+                    None => format!("好感 {points}，满了"),
+                };
+                friends.push((-points, Row { fold: Fold::Always, ..row(name, detail, vec![]) }));
+            }
+        }
+        friends.sort_by_key(|(points, _)| *points);
+        rows.extend(friends.into_iter().map(|(_, row)| row));
+        rows
+    }
+
+    /// What there is in the second town: the buildings, their games, and the shop.
+    fn zaun(&self) -> Vec<Row> {
+        let (zaun, rules) = (&self.game["zaun"], &self.catalog["zaun"]);
+        if !zaun.is_object() {
+            let level = number(&rules["level"]);
+            return if level > self.level { vec![row(ZAUN, "", vec![cannot(format!("{level} 级解锁"))])] } else { vec![] };
+        }
+        let name = |id: &Value| list(&rules["works"]).find(|work| work["id"] == *id).map_or("", |work| text(&work["name"])).to_owned();
+        let (done, all) = (list(&zaun["done"]).count(), list(&rules["works"]).count());
+        let (now, next) = (&zaun["cur"], &zaun["next"]);
+        let works = if now.is_object() {
+            let percent = 100 * number(&now["got"]) / number(&now["need"]).max(1);
+            format!("盖好 {done}/{all}，正在盖{}，进度 {percent}%", name(&now["id"]))
+        } else if next.is_object() {
+            format!("盖好 {done}/{all}，下一处是{}，还没开工", name(&next["id"]))
+        } else {
+            format!("{all} 处都盖好了")
+        };
+        let mut rows = vec![row("盖房子", works, vec![])];
+        let moves = zaun::moves(self.game, self.catalog);
+        let play = |game: &str, label: &str| {
+            let next = moves.iter().find(|next| next.name == game).cloned();
+            next.map(|next| can(Auto::Towns, label, Request { route: "/play", ..next })).into_iter().collect::<Vec<_>>()
+        };
+        let pay = |game: &Value| if is_true(&game["paid"]) { format!("{} 金币", number(&game["gold"])) } else { String::new() };
+        let (lab, pump) = (&zaun["lab"], &zaun["pump"]);
+        if lab.is_object() {
+            let most = number(&rules["lab"]["tries"]);
+            let wheels = format!("{} 个银轮和 1 瓶药剂", number(&rules["lab"]["wheel"][0]));
+            let prize = [pay(lab), wheels].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("、");
+            let detail = match text(&lab["state"]) {
+                "new" => format!("今天还没配，能试 {most} 次。配成给 {prize}"),
+                "play" => format!("试了 {}/{most} 次。配成给 {prize}", list(&lab["tries"]).count()),
+                _ => "今天配完了".to_owned(),
+            };
+            rows.push(row(zaun::LAB, detail, play(zaun::LAB, if number(&lab["potion"]) > 0 { "拿药剂" } else { "试一次" })));
+        }
+        if pump.is_object() {
+            let city = &pump["city"];
+            let mut detail = format!("今天接通 {}/{} 局", number(&pump["no"]), number(&pump["max"]));
+            if is_true(&pump["paid"]) {
+                detail += &format!("，每局 {}", pay(pump));
+            }
+            let sky = match city["until"].as_f64().filter(|until| *until > self.now) {
+                Some(until) => format!("现在放晴，还有 {}", wait_text(until - self.now)),
+                None => format!("全城 {}/{} 局，满了就放晴，人人有礼包", number(&city["got"]), number(&city["goal"])),
+            };
+            rows.push(row(zaun::PUMP, format!("{detail}。{sky}"), play(zaun::PUMP, "接一局")));
+        }
+        if list(&zaun["done"]).any(|work| work == "z_lift") {
+            rows.extend(self.token_shop(rules, &zaun["shop"]["buys"], "z_shop", "银轮换", |price| format!("{price} 个银轮")));
+        }
+        rows
     }
 
     fn rewards(&self) -> Vec<Row> {
@@ -921,6 +1082,103 @@ impl Lister<'_> {
         rows
     }
 
+    /// What the farm has reached in this mode, if the game has it and the farm may play. Then also the rules.
+    fn rift_open(&self) -> Option<(&Value, &Value)> {
+        let (rift, rules) = (&self.me["wild"], &self.catalog["wild"]);
+        (rift.is_object() && self.level >= number(&rules["level"])).then_some((rift, rules))
+    }
+
+    fn rift(&self) -> Vec<Row> {
+        let Some((rift, rules)) = self.rift_open() else {
+            let level = number(&self.catalog["wild"]["level"]);
+            return if level > self.level { vec![row(RIFT, "", vec![cannot(format!("{level} 级解锁"))])] } else { vec![] };
+        };
+        let [gold, most, marks] = ["gold", "gold_max", "mark"].map(|part| grouped(number(&rift[part])));
+        let today = format!("拿到 {gold}/{most} 金币、{marks}/{} 枚徽记", number(&rules["mark_day"]));
+        let won = match wild::name(self.catalog, number(&rift["diff"]) as usize) {
+            "" => "还没打赢过".to_owned(),
+            level => format!("打赢过{level}"),
+        };
+        let best = match number(&rift["best"]["score"]) {
+            0 => String::new(),
+            points => format!("，最高 {} 分", grouped(points)),
+        };
+        let (all, missing) = (wild::heroes(self.catalog).len(), wild::missing(self.me, self.catalog));
+        let names = missing.iter().map(|hero| wild::hero_name(self.catalog, hero)).collect::<Vec<_>>().join("、");
+        let heroes = if missing.is_empty() { format!("{all} 个都通关了") } else { format!("{}/{all} 个通关，还差 {names}", all - missing.len()) };
+        vec![row("今天", today, vec![]), row("成绩", won + &best, vec![]), row("英雄", heroes, vec![])]
+    }
+
+    /// What the hero can keep for all battles. The skills are those of the hero that the app plays.
+    fn rift_upgrades(&self) -> Vec<Row> {
+        let Some((rift, rules)) = self.rift_open() else { return vec![] };
+        let upgrade = |kind: &str, id: &str, name: &str, effect: String, costs: &Value| {
+            let level = number(&rift[if kind == "skill" { "sk" } else { "up" }][id]);
+            let request = act(format!("峡谷强化（{name}）"), json!({"action": "wild_up", "k": kind, "id": id, "lv": level}));
+            let choice = match costs[level as usize].as_i64() {
+                Some(price) => self.buy("", price, 0, request),
+                None => cannot("满级"),
+            };
+            offer(name, format!("{effect}，{level}/{} 级", list(costs).count()), vec![choice])
+        };
+        let attribute = |up: &Value| {
+            let (id, effect, each) = (text(&up["id"]), text(&up["desc"]), up["per"].as_f64().unwrap_or(0.0));
+            let each = if up["unit"] == "%" { format!("{}%", (each * 1000.0).round() / 10.0) } else { each.to_string() };
+            let effect = match id {
+                "revive" => effect.to_owned(), // It says everything already
+                "cd" => format!("{effect}，每级 −{each}"),
+                _ => format!("{effect}，每级 +{each}"),
+            };
+            upgrade("attr", id, text(&up["name"]), effect, &up["costs"])
+        };
+        let skill = |(id, name): &(&str, &str)| {
+            let effect = format!("{}，每级伤害 +7%、冷却 −2%", wild::hero_name(self.catalog, wild::HERO)); // Only the page knows these numbers
+            upgrade("skill", id, name, effect, &rules["skill_cost"])
+        };
+        let skills = wild::SKILLS.iter().filter(|_| rules["skill_cost"].is_array());
+        list(&rules["up"]).map(attribute).chain(skills.map(skill)).collect()
+    }
+
+    /// What the marks buy, except for things that are only there to be looked at.
+    fn rift_shop(&self) -> Vec<Row> {
+        let price = |price: i64| format!("{price} 枚徽记");
+        self.rift_open().map_or_else(Vec::new, |(rift, rules)| self.token_shop(rules, &rift["buys"], "wild_shop", "徽记换", price))
+    }
+
+    /// The useful part of a shop that takes something else than gold.
+    fn token_shop(&self, rules: &Value, buys: &Value, action: &str, what: &str, price_text: fn(i64) -> String) -> Vec<Row> {
+        let token = &rules["token"];
+        let tokens = number(&self.me["items"][token["id"].as_str().unwrap_or(text(token))]);
+        let useful = |goods: &&Value| ["shard", "zshard", "prop", "supply"].contains(&text(&goods["kind"]));
+        // Some shards are for one hero of the town, whom the player picks. The app picks the one that brings most.
+        let hero = best_hero(list(&rules["heroes"]).map(text), &self.worth);
+        let goods = |goods: &Value| {
+            let (id, count, price) = (text(&goods["id"]), number(&goods["n"]), number(&goods["cost"]));
+            let hero = hero.filter(|_| goods["kind"] == "zshard");
+            let owned = match (hero, text(&goods["kind"])) {
+                (Some(hero), _) => &self.me["hero"]["sh"][hero],
+                (None, "shard") => &self.me["hero"]["shard"],
+                _ => &self.me["items"][id],
+            };
+            let left = goods["week"].as_i64().map(|week| week - number(&buys[id]));
+            let detail = match left {
+                Some(..=0) => "这周已经换完".to_owned(),
+                Some(left) => format!("有 {} 个，这周还能换 {left} 次", number(owned)),
+                None => format!("有 {} 个", number(owned)),
+            };
+            let name = hero.map_or(text(&goods["name"]).to_owned(), |hero| format!("{}碎片", wild::hero_name(self.catalog, hero)));
+            let mut body = json!({"action": action, "id": id});
+            if let Some(hero) = hero {
+                body["who"] = json!(hero);
+            }
+            let request = act(format!("{what}（{name}）"), body);
+            let possible = price <= tokens && left.is_none_or(|left| left > 0);
+            let label = if count > 1 { format!("{name} ×{count}") } else { name };
+            offer(label, detail, vec![when(possible, ask(price_text(price), request))])
+        };
+        list(&rules["shop"]).filter(useful).map(goods).collect()
+    }
+
     fn fishing(&self) -> Vec<Row> {
         let mut rows = Vec::new();
         let keep = is_true(&self.me["fish_keep"]);
@@ -1146,6 +1404,51 @@ mod tests {
     }
 
     #[test]
+    fn lists_what_battles_brought_and_what_they_can_be_paid_for() {
+        let rules = json!({"level": 5, "mark_day": 30, "token": "rift_mark", "heroes": ["garen", "akali", "zed", "jinx"], "diff": [{"name": "青铜"}, {"name": "白银"}], "up": [
+                {"id": "dmg", "name": "力量", "per": 0.05, "max": 5, "unit": "%", "desc": "伤害", "costs": [300, 600, 1200, 2100, 3300]},
+                {"id": "armor", "name": "护甲", "per": 1, "max": 3, "unit": "", "desc": "每次受到的伤害减少", "costs": [500, 1000, 2000]},
+                {"id": "cd", "name": "急速", "per": 0.025, "max": 4, "unit": "%", "desc": "技能冷却", "costs": [400, 800, 1600, 2800]},
+                {"id": "revive", "name": "复活", "per": 1, "max": 1, "unit": "", "desc": "阵亡后复活一次", "costs": [6000]}],
+            "skill_cost": [150, 350], "shop": [{"id": "t_new", "kind": "title", "n": 1, "cost": 10, "name": "峡谷新星"}, {"id": "hshard", "kind": "shard", "n": 1, "cost": 4, "week": 10, "name": "万能碎片"},
+                {"id": "treasure_map", "kind": "prop", "n": 1, "cost": 15, "week": 1, "name": "藏宝图"}, {"id": "fertilizer", "kind": "supply", "n": 5, "cost": 2, "name": "肥料"}]});
+        let catalog = json!({"items": [], "wild": rules});
+        let page = |level: i64, wild: Value| {
+            let game = json!({"gold": 5000, "me": {"level": level, "hero": {"shard": 3}, "items": {"rift_mark": 7, "fertilizer": 12}, "wild": wild}});
+            sections(&game, &catalog, &tomatoes())
+        };
+        let texts = |page: &[Section], title: &str| -> Vec<String> {
+            let rows = &page.iter().find(|s| s.title == title).unwrap().rows;
+            rows.iter().map(|r| [&r.name, &r.detail].into_iter().chain(r.choices.iter().map(|c| &c.label)).cloned().collect::<Vec<_>>().join("|")).collect()
+        };
+        let played = json!({"diff": 1, "wins": {"akali": 3, "zed": 1}, "gold": 1170, "gold_max": 1435, "mark": 6, "up": {"dmg": 4, "armor": 3}, "sk": {"akali_q": 2, "akali_w": 1}, "best": {"score": 11973}, "buys": {"hshard": 4, "treasure_map": 1}});
+        let rows = page(19, played);
+        assert_eq!(texts(&rows, RIFT), ["今天|拿到 1,170/1,435 金币、6/30 枚徽记", "成绩|打赢过青铜，最高 11,973 分", "英雄|2/4 个通关，还差 盖伦、金克丝"]);
+        assert_eq!(texts(&rows, "峡谷强化"), [
+            "力量|伤害，每级 +5%，4/5 级|3,300 金币", "护甲|每次受到的伤害减少，每级 +1，3/3 级|满级", "急速|技能冷却，每级 −2.5%，0/4 级|400 金币",
+            "复活|阵亡后复活一次，0/1 级|6,000 金币", "寒影|阿卡丽，每级伤害 +7%、冷却 −2%，2/2 级|满级", "霞阵|阿卡丽，每级伤害 +7%、冷却 −2%，1/2 级|350 金币",
+            "隼舞|阿卡丽，每级伤害 +7%、冷却 −2%，0/2 级|150 金币", "表里杀缭乱|阿卡丽，每级伤害 +7%、冷却 −2%，0/2 级|150 金币",
+        ]);
+        assert_eq!(texts(&rows, "徽记商店"), ["万能碎片|有 3 个，这周还能换 6 次|4 枚徽记", "藏宝图|这周已经换完|15 枚徽记", "肥料 ×5|有 12 个|2 枚徽记"]);
+        let sent = |title: &str, at: usize| {
+            let rows = &rows.iter().find(|s| s.title == title).unwrap().rows;
+            rows[at].choices[0].request.as_ref().map(|r| (r.name.clone(), r.body.clone()))
+        };
+        // The game wants to know the level that the button showed.
+        assert_eq!(sent("峡谷强化", 0), Some(("峡谷强化（力量）".into(), json!({"action": "wild_up", "k": "attr", "id": "dmg", "lv": 4}))));
+        assert_eq!(sent("峡谷强化", 3), None, "too expensive");
+        assert_eq!(sent("峡谷强化", 5), Some(("峡谷强化（霞阵）".into(), json!({"action": "wild_up", "k": "skill", "id": "akali_w", "lv": 1}))));
+        assert_eq!(sent("徽记商店", 0), Some(("徽记换（万能碎片）".into(), json!({"action": "wild_shop", "id": "hshard"}))));
+        assert_eq!(sent("徽记商店", 1), None);
+        assert_eq!(texts(&page(19, json!({"diff": 0, "gold": 0, "gold_max": 1435, "mark": 0, "best": null})), RIFT)[1], "成绩|还没打赢过");
+        let all = page(19, json!({"diff": 5, "wins": {"akali": 3, "zed": 1, "garen": 1, "jinx": 1}}));
+        assert_eq!(texts(&all, RIFT)[2], "英雄|4 个都通关了");
+        let young = page(4, json!({"diff": 0}));
+        assert_eq!((texts(&young, RIFT), texts(&young, "峡谷强化").len()), (vec!["峡谷狂潮||5 级解锁".to_owned()], 0));
+        assert!(sections(&json!({"me": {}}), &json!({}), &tomatoes()).iter().find(|s| s.title == RIFT).unwrap().rows.is_empty(), "an older game");
+    }
+
+    #[test]
     fn claims_only_finished_rewards() {
         let game = json!({"mail": {"gifts": 0}, "me": {
             "checkin": {"done": true},
@@ -1168,6 +1471,95 @@ mod tests {
         assert_eq!(claimed(json!({"done": ["square", "hall"], "wish": true, "supply": true})), "town_wish town_supply");
         assert_eq!(claimed(json!({"done": ["square", "hall"], "wish": false, "supply": false})), "", "both were claimed already");
         assert_eq!(claimed(json!({"done": [], "wish": true, "supply": false})), "", "there is no fountain yet");
+    }
+
+    /// The rows of a section, each with its buttons in brackets. One that is folded away has a star.
+    fn lines(game: &Value, catalog: &Value, config: &Config, title: &str) -> Vec<String> {
+        let found = sections(game, catalog, config).into_iter().find(|section| section.title == title).unwrap();
+        let line = |row: Row| {
+            let labels: Vec<&str> = row.choices.iter().map(|c| c.label.as_str()).collect();
+            let gray = row.choices.iter().any(|c| c.request.is_none());
+            format!("{}{}：{}{}", if row.is_folded() { "*" } else { "" }, row.name, row.detail, if labels.is_empty() { String::new() } else { format!(" [{}{}]", labels.join(", "), if gray { " –" } else { "" }) })
+        };
+        found.rows.into_iter().map(line).collect()
+    }
+
+    #[test]
+    fn lists_what_the_people_of_the_towns_want() {
+        use crate::folk::tests::{bring, catalog, farm};
+        let find = json!({"k": "find", "gold": 95, "on": true, "done": false, "spots": [[7, 110, 372], [3, 60, 380]], "got": [7]});
+        let word = json!({"k": "word", "gold": 99, "to": "galio", "on": false, "done": false});
+        let done = json!({"k": "word", "gold": 91, "to": "lux", "on": true, "done": true});
+        let mut game = farm(json!({"pumpkin": 3}), json!({"galio": bring("pumpkin", 20, 15), "lux": find, "xinzhao": word, "fiora": done}));
+        let lines = |game: &Value| lines(game, &catalog(), &Config { towns: true, ..Default::default() }, TOWNSFOLK);
+        let shown = lines(&game);
+        assert_eq!(shown[..4], [
+            "今天的委托：做完 1 件，一天最多 3 件",
+            "拉克丝的委托：在镇上找 2 样东西，找到 1 样。给 95 金币 [去做]",
+            "赵信的委托：给加里奥带句话。给 99 金币 [去做]",
+            "加里奥的委托：要 20 个南瓜，你有 3 个。给 15 金币，货值 100 金币 [不划算 –]",
+        ]);
+        assert_eq!(shown[4], "说话和送礼：还能跟 6 个人说话，送南瓜 ×3 [走一圈]");
+        assert!(shown[5..].iter().all(|line| line.starts_with('*')) && shown.len() == 5 + 8, "{shown:#?}");
+        // Better pay for the pumpkins, which are not there yet.
+        (game["me"]["folk"]["jobs"]["galio"]["gold"], game["me"]["folk"]["jobs"]["lux"]["done"]) = (json!(150), json!(true));
+        assert_eq!(lines(&game)[2], "加里奥的委托：要 20 个南瓜，你有 3 个。给 150 金币，货值 100 金币 [先做别的 –]", "only one more today, and the word pays more");
+        game["me"]["folk"]["jobs"]["xinzhao"]["done"] = json!(true);
+        assert_eq!(lines(&game)[1], "加里奥的委托：要 20 个南瓜，你有 3 个。给 150 金币，货值 100 金币 [去做 –]");
+        // Everybody with the present that comes next, the best friends first.
+        game["me"]["folk"]["p"] = json!({"lux": 13, "galio": 50});
+        let shown = lines(&game);
+        let friends: Vec<&String> = shown.iter().filter(|line| line.starts_with('*')).collect();
+        assert_eq!(friends[..3], ["*加里奥：好感 50，满了", "*拉克丝：好感 13，再有 9 点送动物零食 ×5、金鱼饵 ×3。喜欢南瓜", "*菲奥娜：好感 0，再有 4 点送肥料 ×3。喜欢鸡蛋"]);
+        for list_name in ["talk", "gift"] {
+            game["me"]["folk"][list_name] = json!(["lux", "galio", "xinzhao", "sylas"]);
+            game["zaun"]["folk"][list_name] = json!(["ekko", "singed"]);
+        }
+        assert!(lines(&game).contains(&"说话和送礼：今天都走过了".to_owned()));
+        assert_eq!(lines(&json!({"me": {}})), Vec::<String>::new(), "there is no town yet");
+    }
+
+    #[test]
+    fn lists_the_games_of_zaun_and_what_its_wheels_buy() {
+        let mut catalog = crate::zaun::tests::rules();
+        catalog["items"] = json!([]);
+        // The game tells the names of most heroes of Zaun only where it lists the people.
+        catalog["champs"] = json!({"zac": {"name": "扎克"}});
+        catalog["zaun"]["folk"] = json!({"list": {"janna": {"name": "迦娜"}, "zac": {"name": "扎克"}}});
+        catalog["hero"] = json!({"unlock": 3, "up": [3, 5], "max_lv": 3, "role": {"janna": "sin", "zac": "tank"}, "roles": {"sin": {"perk": "trade"}, "tank": {"perk": "pasture"}}});
+        catalog["zaun"]["level"] = json!(5);
+        catalog["zaun"]["works"] = json!([{"id": "z_lift", "name": "尖啸升降机"}, {"id": "z_lab", "name": "炼金实验室"}, {"id": "z_pump", "name": "彭斯卡泵站"}]);
+        catalog["zaun"]["token"] = json!({"id": "silver_wheel", "name": "银轮"});
+        catalog["zaun"]["heroes"] = json!(["zac", "janna"]);
+        catalog["zaun"]["shop"] = json!([{"id": "zshard", "kind": "zshard", "n": 1, "cost": 4, "week": 5, "name": "祖安英雄碎片"}, {"id": "treat", "kind": "supply", "n": 5, "cost": 3, "name": "动物零食"}, {"id": "t_zgray", "kind": "title", "n": 1, "cost": 60, "name": "灰霾行者"}]);
+        let config = Config { towns: true, ..Default::default() };
+        let at_level = |level: i64, zaun: Value| lines(&json!({"me": {"level": level, "items": {"silver_wheel": 3, "treat": 2}}, "zaun": zaun}), &catalog, &config, ZAUN);
+        let lines = |zaun: Value| at_level(9, zaun);
+        assert_eq!(lines(json!({"done": [], "cur": null, "next": {"id": "z_lift", "hold": true}, "lab": null, "pump": null})), ["盖房子：盖好 0/3，下一处是尖啸升降机，还没开工"]);
+        let grid = json!({"w": 2, "h": 2, "k": "LITL", "inn": 0, "outs": [1], "r": [6, 1, 0, 0]});
+        let lab = |state: &str, potion: i64, tries: Value| json!({"state": state, "potion": potion, "tries": tries, "gold": 60, "paid": true});
+        let pump = |no: i64, grid: &Value| json!({"no": no, "max": 3, "gold": 20, "paid": true, "grid": grid, "city": {"got": 120, "goal": 300, "can": false}});
+        let open = |lab: Value, pump: Value| json!({"done": ["z_lift", "z_lab"], "cur": {"id": "z_pump", "got": 40, "need": 160}, "next": null, "lab": lab, "pump": pump, "shop": {"buys": {"zshard": 1}, "own": []}});
+        assert_eq!(lines(open(lab("play", 0, json!([[[0, 1, 2, 3], 1, 2]])), pump(1, &grid))), [
+            "盖房子：盖好 2/3，正在盖彭斯卡泵站，进度 25%",
+            "炼金实验室：试了 1/7 次。配成给 60 金币、4 个银轮和 1 瓶药剂 [试一次]",
+            "彭斯卡泵站：今天接通 1/3 局，每局 20 金币。全城 120/300 局，满了就放晴，人人有礼包 [接一局]",
+            "*迦娜碎片：有 0 个，这周还能换 4 次 [4 个银轮 –]",
+            "动物零食 ×5：有 2 个 [3 个银轮]",
+        ]);
+        let over = lines(open(lab("won", 1, json!([])), pump(3, &Value::Null)));
+        assert_eq!(over[1..3], ["炼金实验室：今天配完了 [拿药剂]", "彭斯卡泵站：今天接通 3/3 局，每局 20 金币。全城 120/300 局，满了就放晴，人人有礼包"]);
+        assert_eq!(lines(json!({"done": ["z_lift", "z_lab", "z_pump"], "cur": null, "next": null}))[0], "盖房子：3 处都盖好了");
+        assert_eq!((at_level(3, Value::Null), at_level(5, Value::Null)), (vec!["祖安： [5 级解锁 –]".to_owned()], vec![]));
+    }
+
+    #[test]
+    fn claims_what_zaun_gives_for_free() {
+        let claimed = |zaun: Value| actions(&rewards(&json!({"me": {}, "zaun": zaun}), &catalog())).join(" ");
+        let city = |can: bool| json!({"no": 0, "max": 3, "city": {"can": can, "until": 0}});
+        assert_eq!(claimed(json!({"done": ["z_lift", "z_lab", "z_pump"], "lift": true, "pump": city(true)})), "z_lift pump_gift");
+        assert_eq!(claimed(json!({"done": ["z_lift", "z_lab", "z_pump"], "lift": false, "pump": city(false)})), "", "both were claimed already");
+        assert_eq!(claimed(json!({"done": [], "lift": true, "pump": null})), "", "nothing is built yet");
     }
 
     #[test]
@@ -1635,7 +2027,9 @@ mod tests {
     fn prints_the_page_for_a_saved_state() {
         let saved = std::fs::read_to_string(std::env::var("FARM_TEST_STATE").unwrap()).unwrap();
         let game: Value = serde_json::from_str(&saved).unwrap();
-        for section in sections(&game, &game["catalog"], &tomatoes()) {
+        // With the switches of a real farm, if FARM_TEST_CONFIG names its file.
+        let config = std::env::var("FARM_TEST_CONFIG").map_or_else(|_| tomatoes(), |file| serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap());
+        for section in sections(&game, &game["catalog"], &config) {
             println!("## {} ({} rows)", section.title, section.rows.len());
             for row in section.rows {
                 let choices = row.choices.iter().map(|c| format!("[{} {:?}]", c.label, c.kind));

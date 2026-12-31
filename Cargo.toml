@@ -1,6 +1,6 @@
 [package]
 name = "farm-helper"
-version = "1.13.0"
+version = "1.17.0"
 edition = "2021"
 description = "Looks after your farms in the web game 托子的小警察农场"
 license = "MIT"
@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow"] }
+flate2 = "1"
 native-tls = "0.2"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }

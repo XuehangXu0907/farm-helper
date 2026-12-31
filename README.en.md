@@ -38,18 +38,21 @@ The game itself is only in Chinese, so the app translates the names of crops, an
 | Orders | Delivers as soon as everything is there, loads the ship, swaps orders that lose money or cannot be done. For the guild orders that a whole server fills together, it delivers in one go once there is enough for a share of the reward |
 | Trade | Sells what is left over, buys what orders are missing, sells to players who are looking for something, runs your stall |
 | Fishing | Fishes, lands big fish, joins the fishing contests (at the lake from the shore, at sea on a boat, each with its own switch, only the first 30 casts, whose fish can be sold) |
-| Mine & diving | Mines on the levels that pay most, smelts bars, upgrades the pickaxe, dives, upgrades the diving gear (what pays back soonest comes first), joins the daily treasure contest (goes home with the prize for taking part and does not compete for a place) |
+| Mine & diving | Mines on the levels that pay most, smelts bars, upgrades the pickaxe, dives, upgrades the diving gear (what pays back soonest comes first), joins the daily treasure contest (goes home with the prize for taking part and does not compete for a place, then comes back in the last minute to dig at the big chest for a pirate coin) |
+| Rift Frenzy | Akali plays Bronze until the gold and the marks of the day are full. With **Win with every hero**, those that have not won yet take turns on Bronze until each has won once |
+| Town | Does the errands of the day that pay more than their goods are worth: brings goods, takes messages, or walks through the town and picks things up. Talks to everybody in Demacia and Zaun and gives them something cheap that they like. Friends give fertilizer, treats and hero shards. Claims the daily basket of Zaun, and solves the mixture and the pipes of the day once the alchemy lab and the pumping station are built |
 | Neighbors | Steals crops, helps with watering, makes friends, leaves poops at friends. You can tick people it must never steal from and set how many seconds it waits between two thefts |
 | Rewards & upgrades | Check-in, tasks, achievements, mailbox, the daily wish at the town's fountain, museum, upgrades, heroes |
 | Money | Where gold comes from and where it goes, down to every single entry |
+| Game updates | Tells you what changed after an update of the game: numbers in the rules, new words and sentences on its page (in Chinese), and the announcements of its author |
 
 - When it buys land, upgrades, animals or missing goods, it keeps at least 20,000 gold.
-- Landing big fish, catching bugs and diving only work on the real page of the game. For these it opens your farm in Edge in the background, without a window that you could see.
+- Landing big fish, catching bugs, diving and Rift Frenzy only work on the real page of the game. For these it opens your farm in Edge in the background, without a window that you could see. A battle of Rift Frenzy takes about 15 minutes. Its picture is not drawn, so it needs hardly any processor time, and the farm goes on meanwhile.
 - You can only steal from neighbors on the same server and from friends. With **Make friends** on, it accepts requests from others, and it also sends requests in your name to people on other servers who still play, once to each person.
 - It leaves scratch cards, race bets, messages and letters alone. Those are up to you, on the page of the game.
 - It can look after up to 6 farms at once. Click **+ Add farm** for another one.
 
-It follows the current rules of the game. When they change, some things may stop working for a while, and the activity list says why. Whether you use a tool like this is your own decision and your own risk: the people who make the game, and your neighbors, may not like it.
+It follows the current rules of the game. When they change, some things may stop working for a while, and the activity list says why. During an update the game is away for some minutes. The app waits and then goes on. Whether you use a tool like this is your own decision and your own risk: the people who make the game, and your neighbors, may not like it.
 
 ## Closing, quitting and starting with Windows
 
@@ -84,6 +87,7 @@ Before 1.6.0, these files were next to the program. If it is in Downloads or on 
 | `config.json`, `config-2.json` … | The **link** of each farm, its switches, and whom it asked to be friends |
 | `farm-helper.log`, `farm-helper-2.log` … | What was done on each farm, with names of neighbors |
 | `language.json`, `window.json`, `update.json` | The language, the size of the window, whether updates are automatic |
+| `news.json` | The present rules and texts of the game, what its last updates changed, and its announcements |
 | `farm-helper-browser` … in the folder for temporary files | The data of Edge in the background, which also has the link of your farm |
 
 So don't pass these files on. To share the app, send the download link above. If you don't need the app any more, turn **Start with Windows** off, quit it from the tray, then delete the program, the folder above and those in the folder for temporary files. All it writes into the registry is the entry that starts it with Windows, and that goes away with the switch.

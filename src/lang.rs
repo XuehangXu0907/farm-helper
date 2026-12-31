@@ -142,7 +142,7 @@ fn is_chinese(chr: char) -> bool {
     ('\u{3400}'..='\u{9fff}').contains(&chr)
 }
 
-fn count_chinese(text: &str) -> usize {
+pub fn count_chinese(text: &str) -> usize {
     text.chars().filter(|chr| is_chinese(*chr)).count()
 }
 
@@ -564,12 +564,14 @@ mod tests {
     }
 
     /// Texts that are only looked for in the log or on the page of the game, or that get their other half before they are shown.
-    const NOT_SHOWN: [&str; 41] = [
+    const NOT_SHOWN: [&str; 48] = [
         "刚熟", "卖给", "卖给 ", "挖矿：{ate}{place}{found}", " 金币", " 金", "先押 ", "退回 ",
         "；升到", "升到 ", "升到 {} 级，奖励 ", "{}（花了 {taken} 金币）{}", "{catch}（鱼饵花了 {gold} 金币）{rest}", "{}（得 {} 金币）{}", "卖了 ", "鱼王", " 拉上来了", "从 ", " 家偷了 ", " 个",
         "先给更赚的单", "今天的额度{limit}，{}恢复后交", "小", "一般", "赚头{small}，占 {:.0} 点额度只多赚 {gain:.0} 金币", "领奖励（",
         "全服交了 {}/{} 个，交满后发奖{share}", "买 {count} 份 ", "{}后{}", "再喂", "能收", "{}长大 {}/{}，{detail}", "{}在产房里", "放{}配 ",
+        "用{hero}打赢{level}{won}，用时 {time}", "用{hero}在{level}坚持了 {time}{won}", "，通关的英雄 {won}/{}", "用{hero}打{level}", "{RIFT}：结算了没打完的一局{}",
         "买母的 ", "买公的 ", "训练 ", "一共偷成 {}。被咬和没偷到的不算", "挖宝大赛：第 {rank} 名{prize}", "下载", "桌面",
+        "农场暂时连不上", "托子的小警察农场 · ",
     ];
 
     #[test]
@@ -593,7 +595,13 @@ mod tests {
     }
 
     /// Lines of the log and of the pages, with names that nobody has.
-    const LINES: [(&str, &str, &str); 60] = [
+    const LINES: [(&str, &str, &str); 78] = [
+        ("镇民委托（莫甘娜）：莫甘娜给了你 91 金币、24 经验；莫甘娜送了你肥料 ×3", "Errand (Morgana): Morgana gave you 91 gold, 24 XP; Morgana gave you fertilizer ×3", "마을 의뢰(모르가나): 모르가나에게서 91골드 받음, 경험치 24; 모르가나에게서 비료 3개 받음"),
+        ("镇民：跟 9 个人说了话，送了 洋葱 ×5、小麦 ×4，好感 +31，得 拉克丝碎片 ×1、肥料 ×3", "Townspeople: talked to 9 people, gave onion ×5, wheat ×4, 31 more affection, got Lux shards ×1, fertilizer ×3", "마을 사람: 9명과 이야기함, 양파 5개, 밀 4개 선물함, 호감도 +31, 럭스 조각 1개, 비료 3개 획득"),
+        ("好感 7，再有 5 点送艾克碎片 ×1。喜欢南瓜", "Affection 7, Ekko shards ×1 for 5 more. Likes pumpkin", "호감도 7, 5점 더 모으면 에코 조각 1개. 호박 좋아함"),
+        ("好感 13，再有 9 点送动物零食 ×5、金鱼饵 ×3。喜欢南瓜、番茄", "Affection 13, animal treats ×5, golden bait ×3 for 9 more. Likes pumpkin, tomato", "호감도 13, 9점 더 모으면 동물 간식 5개, 황금 미끼 3개. 호박, 토마토 좋아함"),
+        ("试了 1/7 次。配成给 60 金币、4 个银轮和 1 瓶药剂", "1/7 tries used. Pays 60 gold, 4 silver wheels and 1 potion when it is right", "1/7번 시도함. 맞히면 60골드, 은바퀴 4개와 물약 1병"),
+        ("盖好 2/6，正在盖彭斯卡泵站，进度 25%", "2/6 built, now the Penska pumping station, 25% done", "2/6 완공, 펜스카 펌프장 짓는 중, 진행도 25%"),
         ("买肥料：买了 5 个肥料（25 金币）", "Buy fertilizer: bought fertilizer ×5 (25 gold)", "비료 구매: 비료 5개 구매함(25골드)"),
         ("买动物：买了一只母蚯蚓（27 金币），记得喂饲料", "Buy animal: bought a female earthworm (27 gold), remember to give it feed", "동물 구매: 지렁이 암컷 구매함(27골드), 사료 주는 것 잊지 말기"),
         ("买缺的货（羊毛 ×2，112 金币）：买了 小满 的 2 个羊毛，花了 112 金币", "Buy missing goods (wool ×2, 112 gold): bought wool ×2 from 小满, for 112 gold", "부족한 물건 구매(양털 2개, 112골드): 小满에게서 양털 2개 구매함, 112골드 씀"),
@@ -642,6 +650,8 @@ mod tests {
         ("交订单：今天的订单交满了，明天再来", "Deliver order: no more orders today, try again tomorrow", "주문 납품: 오늘 주문은 다 냈으니 내일 다시"),
         ("挖宝大赛进行中，还剩 5 分 11 秒", "Treasure contest running, 5 min 11 s left", "보물찾기 대회 진행 중, 5분 11초 남음"),
         ("挖宝大赛：挖了 12 下，得 3 分", "Treasure contest: 12 digs, 3 points", "보물찾기 대회: 12번 팜, 3점"),
+        ("挖宝大赛：大宝箱挖了 3 铲，得 10 分", "Treasure contest: 3 strikes at the big chest, 10 points", "보물찾기 대회: 큰 보물 상자를 3번 팜, 10점"),
+        ("挖宝大赛：第 38 名，参与奖 肥料 ×3，海盗金币 ×1", "Treasure contest: place 38, fertilizer ×3 for taking part, pirate coin ×1", "보물찾기 대회: 38위, 참가상 비료 3개, 해적 금화 1개"),
         ("大鱼：峡谷河道鱼王 熔岩鲟王 2,200 金币 已到账 350 经验", "Big fish: landed lava sturgeon king, king of the Rift river, for 2,200 gold and 350 XP", "대어: 협곡 강의 왕 용암 철갑상어왕 끌어올림, 2,200골드와 경험치 350"),
         ("浇水：浇了 9 块地，剩余时间 -20%", "Water: watered 9 plots, 20% less time left", "물주기: 밭 9칸에 물 줌, 남은 시간 20% 감소"),
         ("喂动物：喂了 3 只（饲料不够，还有没喂上的）", "Feed animals: fed 3 (not enough feed, some are still hungry)", "동물 먹이기: 3마리 먹임(사료가 모자라 못 먹인 동물이 있음)"),
@@ -654,6 +664,16 @@ mod tests {
         ("8 级，溜鱼更轻松，3 级起每轮对鱼王造成 2 点伤害", "Level 8, big fish are easier to land. From level 3 on, each round takes 2 points from a king fish", "레벨 8, 대어를 끌어올리기 쉬워짐. 레벨 3부터 왕 물고기의 체력을 한 번에 2씩 깎음"),
         ("2 级，敲矿石时 4% 概率多掉一个", "Level 2, 4% chance of one more from an ore", "레벨 2, 광석을 캘 때 4% 확률로 하나 더 나옴"),
         ("已更新到 1.4.0", "Updated to 1.4.0", "1.4.0으로 업데이트함"),
+        ("峡谷狂潮：用阿卡丽打赢青铜，得 1,320 金币、15 枚徽记，用时 15 分 21 秒", "Rift Frenzy: Akali won Bronze, got 1,320 gold, 15 marks, in 15 min 21 s", "협곡 광란: 아칼리로 브론즈 승리, 1,320골드, 표식 15개 획득, 15분 21초 걸림"),
+        ("峡谷狂潮：用阿卡丽在青铜坚持了 59 秒，今天的奖励已经领满，最高分 8,204", "Rift Frenzy: Akali held out 59 s on Bronze, the rewards of the day are full, best score now 8,204", "협곡 광란: 아칼리로 브론즈에서 59초 버팀, 오늘 보상은 모두 받음, 최고 점수 8,204"),
+        ("峡谷狂潮：结算了没打完的一局，得 240 金币", "Rift Frenzy: settled a battle that was left open, got 240 gold", "협곡 광란: 끝나지 않은 판을 정산함, 240골드 획득"),
+        ("峡谷狂潮：用易打赢青铜，得 肥料 ×5、易碎片 ×2，用时 15 分 0 秒，通关的英雄 3/21", "Rift Frenzy: Master Yi won Bronze, got fertilizer ×5, Master Yi shards ×2, in 15 min 0 s, heroes that have won 3/21", "협곡 광란: 마스터 이로 브론즈 승리, 비료 5개, 마스터 이 조각 2개 획득, 15분 0초 걸림, 승리한 영웅 3/21"),
+        ("峡谷狂潮：用盖伦在青铜坚持了 14 分 0 秒，得 800 金币、10 枚徽记、阿卡丽碎片 ×2、万能碎片 ×1", "Rift Frenzy: Garen held out 14 min 0 s on Bronze, got 800 gold, 10 marks, Akali shards ×2, wild shards ×1", "협곡 광란: 가렌으로 브론즈에서 14분 0초 버팀, 800골드, 표식 10개, 아칼리 조각 2개, 만능 조각 1개 획득"),
+        ("峡谷狂潮：网页停住了，过会儿再试", "Rift Frenzy: the page stood still, will try again later", "협곡 광란: 웹페이지가 멈춤, 잠시 후 다시 시도"),
+        ("峡谷强化（霞阵）：霞阵升到 1 级（花了 150 金币）", "Rift upgrades (Twilight Shroud): Twilight Shroud reached level 1 (for 150 gold)", "협곡 강화(황혼의 장막): 황혼의 장막 레벨 1 달성(150골드 씀)"),
+        ("正在用盖伦打白银，已经 5 分钟", "Garen is fighting on Silver, for 5 min so far", "가렌으로 실버 전투 중, 5분째"),
+        ("21/21 个通关，还差 盖伦、易", "21/21 have won, still missing: Garen, Master Yi", "21/21명 승리, 남은 영웅: 가렌, 마스터 이"),
+        ("21 个都通关了", "All 21 have won", "21명 모두 승리"),
     ];
 
     #[test]

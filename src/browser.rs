@@ -1,7 +1,9 @@
 //! A hidden Edge window with the real farm page, driven like a player would: with the mouse and the keyboard.
 
 use serde_json::{json, Value};
+use std::ffi::OsStr;
 use std::net::TcpStream;
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -12,6 +14,8 @@ use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, HWND_MESSAGE};
 
 /// Finds the page's game object, which knows where things are on the screen.
 pub const GAME: &str = r"
@@ -72,6 +76,28 @@ impl Drop for Job {
     }
 }
 
+/// Ends a browser that still uses this folder. Edge would hand the new page over to it, but this app cannot drive it: after an
+/// update Windows restarts the computer and opens again what was open, also a hidden page of this app.
+fn end_leftover(profile: &Path) {
+    let wide = |text: &OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (kind, folder) = (wide("Chrome_MessageWindow".as_ref()), wide(profile.as_os_str()));
+    // SAFETY: plain Win32 calls. The texts end with a zero, and the handle is only used while it is open.
+    unsafe {
+        // Edge itself looks in the same way for a browser that is open already.
+        let window = FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), kind.as_ptr(), folder.as_ptr());
+        let mut id = 0;
+        if window.is_null() || GetWindowThreadProcessId(window, &mut id) == 0 {
+            return;
+        }
+        let process = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, id);
+        if !process.is_null() {
+            TerminateProcess(process, 0);
+            WaitForSingleObject(process, 5000);
+            CloseHandle(process);
+        }
+    }
+}
+
 pub struct Browser {
     socket: WebSocket<TcpStream>,
     calls: u64,
@@ -79,19 +105,40 @@ pub struct Browser {
     _job: Job,
 }
 
+/// Spares memory and work for a page that stays open for long and shows no picture.
+const SPARING: [&str; 8] = [
+    "--disable-gpu",
+    "--in-process-gpu",
+    "--renderer-process-limit=1",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-component-extensions-with-background-pages",
+    "--disable-breakpad",
+    "--no-pings",
+];
 
 /// Opens the page and lets `play` use it.
 pub fn with_page<T>(url: &str, profile: &Path, play: impl FnOnce(&mut Browser) -> Result<T, String>) -> Result<T, String> {
-    let mut browser = Browser::open(profile)?;
+    open_page(url, profile, &[], play)
+}
+
+/// The same for a page that nobody ever takes a picture of.
+pub fn with_blind_page<T>(url: &str, profile: &Path, play: impl FnOnce(&mut Browser) -> Result<T, String>) -> Result<T, String> {
+    open_page(url, profile, &SPARING, play)
+}
+
+fn open_page<T>(url: &str, profile: &Path, options: &[&str], play: impl FnOnce(&mut Browser) -> Result<T, String>) -> Result<T, String> {
+    let mut browser = Browser::open(profile, options)?;
     let outcome = browser.visit(url).and_then(|_| play(&mut browser));
     browser.close();
     outcome
 }
 
 impl Browser {
-    fn open(profile: &Path) -> Result<Self, String> {
+    fn open(profile: &Path, options: &[&str]) -> Result<Self, String> {
         let edge = edge_path().ok_or("没找到 Edge 浏览器")?;
         std::fs::create_dir_all(profile).map_err(|e| format!("浏览器文件夹：{e}"))?;
+        end_leftover(profile);
         // Edge writes its port here. An old file would point to a browser that is gone.
         let port_file = profile.join("DevToolsActivePort");
         let _ = std::fs::remove_file(&port_file);
@@ -100,7 +147,9 @@ impl Browser {
         let mut child = Command::new(edge)
             .arg(format!("--user-data-dir={}", profile.display()))
             .args(["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check"])
-            .args(["--disable-extensions", "--disable-sync", "--mute-audio", "--window-size=1100,800", "about:blank"])
+            .args(["--disable-extensions", "--disable-sync", "--mute-audio", "--window-size=1100,800"])
+            .args(options)
+            .arg("about:blank")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -220,4 +269,36 @@ fn connect(port_file: &Path) -> Option<WebSocket<TcpStream>> {
     stream.set_read_timeout(Some(Duration::from_secs(15))).ok()?;
     stream.set_nodelay(true).ok()?;
     Some(tungstenite::client::client(tab["webSocketDebuggerUrl"].as_str()?, stream).ok()?.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// After an update Windows restarts the computer and opens again what was open, also a hidden page of this app. Nobody
+    /// drives that one any more, but Edge hands every new page of the same folder over to it.
+    #[test]
+    fn takes_the_place_of_a_page_that_windows_opened_again() {
+        let profile = std::env::temp_dir().join(format!("farm-helper-test-left-{}", std::process::id()));
+        std::fs::create_dir_all(&profile).unwrap();
+        let left = Command::new(edge_path().unwrap())
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .args(["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--restart", "about:blank"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let _ends_with_the_test = Job::holding(&left).unwrap();
+        let started = Instant::now();
+        while connect(&profile.join("DevToolsActivePort")).is_none() {
+            assert!(started.elapsed() < Duration::from_secs(20), "the page of the test did not open");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        let answer = with_page("about:blank", &profile, |page| page.evaluate("6 * 7"));
+
+        let _ = std::fs::remove_dir_all(&profile);
+        assert_eq!(answer, Ok(json!(42)));
+    }
 }

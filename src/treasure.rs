@@ -2,24 +2,27 @@
 //!
 //! Everybody looks for their own chests. A pit shows a red flag when a chest is right beside it, a yellow one when a chest is
 //! near, and none otherwise. The first points are enough for the prize that everybody gets for taking part. The places are for
-//! those who dig themselves, so the app goes home then and knows nothing about digging on.
+//! those who dig themselves, so the app goes home then and knows nothing about digging on. It only comes back for the last
+//! minute, when all dig for one big chest together and a few strikes bring everybody a coin.
 
 use crate::menu::{grouped, is_true, list, number, text};
+use crate::walk::{face, Ground, Walk};
 use serde_json::{json, Value};
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
+
+/// The farm comes to the island this many seconds before it can dig there, so that the first dig is in time.
+pub const AHEAD: f64 = 30.0;
 
 const COLUMNS: i32 = 50; // Of cells that can be dug, 16 pixels wide
 const ROWS: i32 = 40;
 const CELLS: usize = (COLUMNS * ROWS) as usize;
-const WALK_COLUMNS: i32 = 100; // The figure walks on a grid half as wide
-const WALK_ROWS: i32 = 80;
-const SPEED: f64 = 72.0; // Pixels a second
+const STAY: f64 = AHEAD + 15.0; // Nobody goes home when the big chest comes up this soon
+const NEED: i64 = 3; // Strikes that the big chest asks from everybody, unless the game says something else
 const LANDING: (f64, f64) = (400.0, 536.0); // Where everybody comes ashore
 const MIDDLE: (f64, f64) = (400.0, 312.0); // The big chest of the last minute
 const GAP: f64 = 1.2; // Seconds between two strikes, unless the game says something else
+const LAST_MINUTE: f64 = 60.0; // How long everybody digs for the big chest, unless the game says something else
 const SLACK: f64 = 0.03; // The game must never think that two strikes came too fast
 const MORE_SLACK: f64 = 0.05; // Added each time that it did
 const MOST_SLACK: f64 = 1.5;
@@ -42,41 +45,31 @@ const WHIM: f64 = 0.02; // How much luck adds to a cell at most. It only decides
 /// The land of the island, as the page draws it.
 struct Island {
     soil: Vec<bool>,
-    free: Vec<bool>,
+    ground: Ground,
     /// The places to stand for each cell, and for the big chest.
     beside: Vec<Vec<usize>>,
     middle: Vec<usize>,
 }
 
+/// The file has the cells, an empty line, and the places to stand on, which are half as wide.
 static ISLAND: LazyLock<Island> = LazyLock::new(|| {
-    let mut rows = include_str!("island.txt").lines();
-    let mut read = |count: i32| rows.by_ref().take(count as usize).flat_map(str::bytes).map(|sign| sign == b'.').collect::<Vec<bool>>();
-    let soil = read(ROWS);
-    read(1);
-    let free = read(WALK_ROWS);
-    let places = |fits: &dyn Fn(f64, f64) -> bool| (0..free.len()).filter(|place| free[*place] && fits(spot(*place).0, spot(*place).1)).collect::<Vec<usize>>();
+    let rows: Vec<&str> = include_str!("island.txt").lines().collect();
+    let (soil, ground) = rows.split_at(ROWS as usize);
+    let soil: Vec<bool> = soil.iter().flat_map(|row| row.bytes()).map(|sign| sign == b'.').collect();
+    let ground = Ground::read(&ground[1..]);
     let beside = (0..CELLS).map(|cell| {
         let (x, y) = center(cell);
-        if soil[cell] { places(&|a, b| (7.0..=19.0).contains(&(a - x).hypot(b - y))) } else { vec![] }
+        if soil[cell] { ground.places(|a, b| (7.0..=19.0).contains(&(a - x).hypot(b - y))) } else { vec![] }
     });
     let beside = beside.collect();
-    let middle = places(&|x, y| ((x - MIDDLE.0) / 44.0).powi(2) + ((y - MIDDLE.1) / 20.0).powi(2) < 1.0);
-    Island { soil, free, beside, middle }
+    let middle = ground.places(|x, y| ((x - MIDDLE.0) / 44.0).powi(2) + ((y - MIDDLE.1) / 20.0).powi(2) < 1.0);
+    Island { soil, ground, beside, middle }
 });
 
-/// The middle of a cell, and where the figure stands on a place of the walking grid.
+/// The middle of a cell.
 fn center(cell: usize) -> (f64, f64) {
     let (column, row) = (cell as i32 % COLUMNS, cell as i32 / COLUMNS);
     (f64::from(column * 16 + 8), f64::from(row * 16 + 8))
-}
-
-fn spot(place: usize) -> (f64, f64) {
-    let (column, row) = (place as i32 % WALK_COLUMNS, place as i32 / WALK_COLUMNS);
-    (f64::from(column * 8 + 4), f64::from(row * 8 + 5))
-}
-
-fn place_at((x, y): (f64, f64)) -> usize {
-    ((y / 8.0) as i32 * WALK_COLUMNS + (x / 8.0) as i32) as usize
 }
 
 /// How many columns or rows two cells are apart, whichever is more.
@@ -91,113 +84,6 @@ fn around(cell: usize, reach: usize) -> impl Iterator<Item = usize> {
     let rows = (row - reach).max(0)..=(row + reach).min(ROWS - 1);
     let columns = (column - reach).max(0)..=(column + reach).min(COLUMNS - 1);
     rows.flat_map(move |r| columns.clone().map(move |c| (r * COLUMNS + c) as usize)).filter(move |other| *other != cell)
-}
-
-/// The shortest ways from one place to all others.
-struct Ways {
-    seconds: Vec<f64>,
-    before: Vec<usize>,
-}
-
-impl Ways {
-    fn from(start: usize) -> Self {
-        const STRAIGHT: u32 = 111; // Milliseconds for a step of 8 pixels
-        const SLANTING: u32 = 157;
-        let island = &*ISLAND;
-        let mut ways = Self { seconds: vec![f64::MAX; island.free.len()], before: vec![start; island.free.len()] };
-        let mut next = BinaryHeap::from([Reverse((0, start))]);
-        ways.seconds[start] = 0.0;
-        while let Some(Reverse((time, place))) = next.pop() {
-            if f64::from(time) / 1000.0 > ways.seconds[place] {
-                continue;
-            }
-            let (column, row) = (place as i32 % WALK_COLUMNS, place as i32 / WALK_COLUMNS);
-            let free = |c: i32, r: i32| {
-                let inside = (0..WALK_COLUMNS).contains(&c) && (0..WALK_ROWS).contains(&r);
-                inside && island.free[(r * WALK_COLUMNS + c) as usize]
-            };
-            for (x, y) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
-                // Nobody squeezes through between two corners.
-                if !free(column + x, row + y) || !free(column + x, row) || !free(column, row + y) {
-                    continue;
-                }
-                let there = ((row + y) * WALK_COLUMNS + column + x) as usize;
-                let time = time + if x != 0 && y != 0 { SLANTING } else { STRAIGHT };
-                if f64::from(time) / 1000.0 < ways.seconds[there] {
-                    (ways.seconds[there], ways.before[there]) = (f64::from(time) / 1000.0, place);
-                    next.push(Reverse((time, there)));
-                }
-            }
-        }
-        ways
-    }
-
-    /// The nearest of these places.
-    fn nearest(&self, places: &[usize]) -> Option<usize> {
-        let nearest = places.iter().copied().min_by(|a, b| self.seconds[*a].total_cmp(&self.seconds[*b]));
-        nearest.filter(|place| self.seconds[*place] < f64::MAX)
-    }
-
-    fn to(&self, place: usize) -> Vec<usize> {
-        let mut way = vec![place];
-        while self.before[way[way.len() - 1]] != way[way.len() - 1] {
-            way.push(self.before[way[way.len() - 1]]);
-        }
-        way.reverse();
-        way
-    }
-}
-
-/// Where the figure is at some time. It walks straight from one stop to the next.
-#[derive(Clone, Copy)]
-struct Stop {
-    time: f64,
-    at: (f64, f64),
-}
-
-struct Walk(Vec<Stop>);
-
-impl Walk {
-    /// When it arrives, and where.
-    fn end(&self) -> Stop {
-        self.0[self.0.len() - 1]
-    }
-
-    /// Where the figure is, and which way it goes while it walks.
-    fn at(&self, now: f64) -> ((f64, f64), Option<(f64, f64)>) {
-        let Some(next) = self.0.iter().position(|stop| stop.time > now) else { return (self.end().at, None) };
-        let to = self.0[next];
-        let Some(from) = next.checked_sub(1).map(|i| self.0[i]) else { return (to.at, None) };
-        let part = (now - from.time) / (to.time - from.time);
-        let (x, y) = (to.at.0 - from.at.0, to.at.1 - from.at.1);
-        ((from.at.0 + x * part, from.at.1 + y * part), Some((x, y)))
-    }
-
-    /// Goes on to another place. In the middle of a step the figure ends that first.
-    fn turn(&mut self, now: f64, to: impl FnOnce(&Ways) -> Option<usize>) {
-        let next = self.0.iter().find(|stop| stop.time > now).copied();
-        let mut stops = vec![Stop { time: now, at: self.at(now).0 }];
-        stops.extend(next);
-        let ways = Ways::from(place_at(stops[stops.len() - 1].at));
-        for place in to(&ways).into_iter().flat_map(|place| ways.to(place)) {
-            let (last, at) = (stops[stops.len() - 1], spot(place));
-            let seconds = (at.0 - last.at.0).hypot(at.1 - last.at.1) / SPEED;
-            if seconds > 0.0 {
-                stops.push(Stop { time: last.time + seconds, at });
-            }
-        }
-        self.0 = stops;
-    }
-}
-
-/// The way that somebody faces who looks in this direction.
-fn face((x, y): (f64, f64)) -> &'static str {
-    match (x.abs() > y.abs(), x > 0.0, y > 0.0) {
-        (true, true, _) => "right",
-        (true, false, _) => "left",
-        (false, _, true) => "down",
-        (false, _, false) => "up",
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -314,7 +200,7 @@ impl Clues {
 enum Phase {
     Wait,
     Play,
-    /// The last minute, when all dig for one big chest. It also gives points to somebody who has found no other one.
+    /// The last minute, when all dig for one big chest.
     Boss,
     Done,
 }
@@ -326,11 +212,17 @@ pub enum Step {
     Look,
     /// Dig in this cell, or for the big chest in the middle.
     Dig(Option<usize>),
-    /// The first points are there, or the contest is over.
+    /// What the figure came for is there, or the contest is over.
     Leave,
 }
 
-/// One contest from landing on the island to leaving it with the first points. All times are those of the game.
+/// When a contest begins, when its last minute begins, and when it ends.
+pub fn times(contest: &Value, rules: &Value) -> Option<[f64; 3]> {
+    let (start, end) = contest["start"].as_f64().zip(contest["end"].as_f64())?;
+    Some([start, end - rules["final"].as_f64().unwrap_or(LAST_MINUTE), end])
+}
+
+/// One visit to the island, for the first points or for the big chest of the last minute. All times are those of the game.
 pub struct Hunt {
     luck: u64,
     start: f64,
@@ -352,23 +244,29 @@ pub struct Hunt {
     refused: usize,
     digs: usize,
     score: i64,
+    /// The points from an earlier visit.
+    before: Option<i64>,
+    /// How many strikes the big chest needs, how many the game has counted, and how many of them are from this visit.
+    need: i64,
+    counted: i64,
+    struck: i64,
 }
 
 impl Hunt {
     /// `contest` tells when it is, and `rules` how it goes. `luck` is any number, best another one at each farm.
     pub fn new(contest: &Value, rules: &Value, luck: u64) -> Self {
-        let time = |name: &str| contest[name].as_f64().unwrap_or(0.0);
+        let [start, last_minute, end] = times(contest, rules).unwrap_or_default();
         Self {
             luck,
-            start: time("start"),
-            last_minute: time("end") - rules["final"].as_f64().unwrap_or(60.0),
-            end: time("end"),
+            start,
+            last_minute,
+            end,
             gap: rules["gap"].as_f64().unwrap_or(GAP),
             phase: Phase::Wait,
             clues: Clues::new(),
-            walk: Walk(vec![Stop { time: 0.0, at: LANDING }]),
+            walk: Walk::new(&ISLAND.ground, LANDING),
             target: None,
-            ready: time("start"),
+            ready: start,
             slack: SLACK,
             looked: 0.0,
             heard: Value::Null,
@@ -377,6 +275,10 @@ impl Hunt {
             refused: 0,
             digs: 0,
             score: 0,
+            before: None,
+            need: rules["need"].as_i64().unwrap_or(NEED),
+            counted: 0,
+            struck: 0,
         }
     }
 
@@ -385,16 +287,22 @@ impl Hunt {
         // A step that is due when the next part of the contest begins waits for the game to say so.
         let looked = self.looked;
         let ask = |since: f64| (now.max(since + MOMENT).max(looked + AGAIN), Step::Look);
+        let wait = |until: f64| (now.max((looked + SILENCE).min(until + MOMENT)), Step::Look);
         match self.phase {
             Phase::Done => (now, Step::Leave),
-            _ if self.score > 0 => (now, Step::Leave),
+            _ if self.strikes() >= self.need => (now, Step::Leave),
+            Phase::Wait | Phase::Play if self.score > 0 && now < self.last_minute - STAY => (now, Step::Leave),
             _ if self.looked == 0.0 => (now, Step::Look),
             Phase::Wait if now >= self.start => ask(self.start),
             Phase::Wait => {
                 self.aim(now); // So the first dig needs no walk
-                (now.max((self.looked + SILENCE).min(self.start + MOMENT)), Step::Look)
+                wait(self.start)
             }
             Phase::Play if now >= self.last_minute => ask(self.last_minute),
+            Phase::Play if self.score > 0 => {
+                self.go_to_the_middle(now); // And neither does the first strike
+                wait(self.last_minute)
+            }
             Phase::Play => {
                 self.aim(now);
                 let at = self.ready.max(self.walk.end().time);
@@ -414,6 +322,18 @@ impl Hunt {
         let silence = if at - now > REPORT + ANSWER { REPORT } else { SILENCE };
         let report = now.max(self.looked + silence);
         if report + ANSWER < at { (report, Step::Look) } else { (now.max(at), step) }
+    }
+
+    /// The strikes at the big chest so far. If the game does not count them, the figure does.
+    fn strikes(&self) -> i64 {
+        self.counted.max(self.struck)
+    }
+
+    /// Sets out for the big chest, unless the figure is there or on its way.
+    fn go_to_the_middle(&mut self, now: f64) {
+        if !ISLAND.middle.contains(&ISLAND.ground.place_at(self.walk.end().at)) {
+            self.walk.turn(now, |ways| ways.nearest(&ISLAND.middle));
+        }
     }
 
     /// Chooses the next cell and sets out for it.
@@ -475,7 +395,10 @@ impl Hunt {
         let Step::Dig(target) = step else { return Ok(()) };
         self.target = None;
         if fine {
-            self.digs += 1;
+            match target {
+                Some(_) => self.digs += 1,
+                None => self.struck += 1,
+            }
             self.refused = 0;
             self.hear(now, &reply["dig"]);
             // The news of the island should tell what came to light. If they do not, the answer itself does.
@@ -542,9 +465,13 @@ impl Hunt {
         if news["me"].is_object() {
             self.score = number(&news["me"]["score"]);
         }
+        self.before.get_or_insert(self.score);
+        if news["boss"].is_object() {
+            self.counted = number(&news["boss"]["mine"]);
+        }
         if self.phase == Phase::Boss && before != Phase::Boss {
             self.target = None;
-            self.walk.turn(now, |ways| ways.nearest(&ISLAND.middle));
+            self.go_to_the_middle(now);
         }
     }
 
@@ -557,20 +484,34 @@ impl Hunt {
         format!("挖宝大赛进行中，还剩 {} 分 {} 秒", left / 60, left % 60)
     }
 
-    /// What came of it. Nothing if the figure never dug. The place is not known before the contest is over.
+    /// What came of this visit. Nothing if the figure never dug. The place is not known before the contest is over.
     pub fn summary(&self) -> Option<String> {
-        (self.digs > 0).then(|| format!("挖了 {} 下，得 {} 分", self.digs, self.score))
+        let (dug, struck, points) = (self.digs > 0, self.struck > 0, self.score - self.before.unwrap_or(0));
+        let words = [
+            dug.then(|| format!("挖了 {} 下", self.digs)),
+            struck.then(|| format!("大宝箱挖了 {} 铲", self.strikes())),
+            (struck && self.strikes() < self.need).then(|| format!("没挖满 {} 铲", self.need)),
+            (points > 0 || dug && !struck).then(|| format!("得 {points} 分")),
+        ];
+        (dug || struck).then(|| words.into_iter().flatten().collect::<Vec<String>>().join("，"))
     }
 }
 
-/// What the game gives to somebody in the contest, to go behind the place. Whoever wins no gold gets something for taking part.
+/// What the game gives to somebody in the contest, to go behind the place. Whoever wins no gold gets something for taking part,
+/// and everybody who has helped with the big chest gets a coin.
 pub fn prize(me: &Value, catalog: &Value) -> String {
-    let (gold, join) = (number(&me["gold"]), &catalog["dig"]["join"]);
-    if gold > 0 {
-        return format!("，奖 {} 金币", grouped(gold));
-    }
-    let item = ["supplies", "items"].iter().flat_map(|kind| list(&catalog[kind])).find(|item| item["id"] == join[0]);
-    item.map(|item| format!("，参与奖 {} ×{}", text(&item["name"]), number(&join[1]))).unwrap_or_default()
+    let (gold, coins, join) = (number(&me["gold"]), number(&me["coin"]), &catalog["dig"]["join"]);
+    let name = |id: &Value| {
+        let mut items = ["supplies", "items", "props"].iter().flat_map(|kind| list(&catalog[kind]));
+        items.find(|item| item["id"] == *id).map(|item| text(&item["name"]))
+    };
+    let prize = match name(&join[0]) {
+        _ if gold > 0 => Some(format!("奖 {} 金币", grouped(gold))),
+        item => item.map(|item| format!("参与奖 {item} ×{}", number(&join[1]))),
+    };
+    let coin = name(&catalog["event_token"]["dig"]).filter(|_| coins > 0).map(|coin| format!("{coin} ×{coins}"));
+    let all: Vec<String> = prize.into_iter().chain(coin).collect();
+    if all.is_empty() { String::new() } else { format!("，{}", all.join("，")) }
 }
 
 #[cfg(test)]
@@ -611,6 +552,8 @@ pub(crate) mod tests {
         pub silence: f64,
         /// How many pixels further than expected the figure may be, because requests take different times.
         pub blur: f64,
+        /// When all together have opened the big chest. Whoever has not dug enough yet can go on.
+        burst: f64,
     }
 
     impl Host {
@@ -622,10 +565,17 @@ pub(crate) mod tests {
             let rules = json!({"final": boss, "gap": gap, "points": points, "need": 3, "boss": 10, "join": ["fertilizer", 3]});
             let mut host = Self {
                 contest, rules, start, last_minute, end, gap, near, seed: seed * 2 + 1, chests: vec![], pits: BTreeMap::new(), news: vec![],
-                struck: 0.0, seen: None, looked: start, hasty: 0, digs: 0, found: 0, score: 0, mine: 0, left: false, shut: vec![], mute: false, silence: 0.0, blur: 8.0,
+                struck: 0.0, seen: None, looked: start, hasty: 0, digs: 0, found: 0, score: 0, mine: 0, left: false, shut: vec![], mute: false, silence: 0.0, blur: 8.0, burst: f64::MAX,
             };
             (0..chests).for_each(|_| host.hide());
             host
+        }
+
+        /// Lets the last minute begin at this time.
+        pub fn big_chest_at(&mut self, time: f64) {
+            self.end += time - self.last_minute;
+            self.last_minute = time;
+            (self.contest["end"], self.contest["until"]) = (json!(self.end), json!(self.end + 60.0));
         }
 
         fn random(&mut self, below: usize) -> usize {
@@ -663,7 +613,7 @@ pub(crate) mod tests {
             if phase != "play" {
                 pits.clear(); // Only the big chest counts in the end
             }
-            let boss = if phase == "boss" { json!({"hp": 50 - 10 * self.mine, "max": 50, "open": self.mine > 4, "mine": self.mine}) } else { Value::Null };
+            let boss = if phase == "boss" { json!({"hp": 50 - 10 * self.mine, "max": 50, "open": now >= self.burst, "mine": self.mine}) } else { Value::Null };
             let me = json!({"score": self.score, "chests": self.found, "rank": if self.score > 0 { json!(2) } else { Value::Null }});
             json!({"game": "g1", "seq": self.news.len(), "whole": whole, "phase": phase, "start": self.start, "final": self.last_minute, "end": self.end, "pits": pits, "boss": boss, "me": me, "top": []})
         }
@@ -684,7 +634,7 @@ pub(crate) mod tests {
 
         pub fn answer(&mut self, now: f64, route: &str, body: &Value) -> Value {
             if body["leave"] == true {
-                self.left = true;
+                (self.left, self.seen) = (true, None); // Whoever comes back lands where everybody does
                 return json!({"ok": true, "now": now});
             }
             if now < self.start - 300.0 || now >= self.end + 60.0 {
@@ -713,6 +663,7 @@ pub(crate) mod tests {
                 if now < self.last_minute {
                     return refuse("early", "大宝箱还没出来");
                 }
+                assert!(self.mine < 3, "it has dug enough there");
                 self.struck = now;
                 self.mine += 1;
                 let gain = if self.mine == 3 { 10 } else { 0 };
@@ -751,15 +702,22 @@ pub(crate) mod tests {
     const FAR_WAY: f64 = 0.135; // Seconds that a request needs to the game
 
     /// Plays a whole contest in no time.
-    pub(crate) fn play(host: &mut Host) -> Hunt {
+    fn play(host: &mut Host) -> Hunt {
+        let from = host.start - 25.0;
+        visit(host, from).0
+    }
+
+    /// Goes to the island at this time. Tells what came of it, and when the figure left again.
+    fn visit(host: &mut Host, from: f64) -> (Hunt, f64) {
+        host.seen = None; // It comes ashore
         let mut hunt = Hunt::new(&host.contest, &host.rules, host.seed);
-        let mut now = host.start - 25.0;
+        let mut now = from;
         for _ in 0..3000 {
             let (at, step) = hunt.next(now);
             assert!(at >= now, "{step:?} should have been done {} s ago", now - at);
             now = at;
             if step == Step::Leave {
-                return hunt;
+                return (hunt, now);
             }
             let (route, body) = hunt.request(now, step);
             let reply = host.answer(now + FAR_WAY, route, &body);
@@ -818,7 +776,34 @@ pub(crate) mod tests {
         assert_eq!((host.found, host.mine, host.score), (0, 3, 10));
         assert_eq!(host.hasty, 0, "never faster than the game allows");
         assert!(host.silence < 6.0, "the game hears from the figure at least every few seconds: {}", host.silence);
-        assert_eq!(hunt.summary().unwrap(), format!("挖了 {} 下，得 10 分", host.digs + 3));
+        assert_eq!(hunt.summary().unwrap(), format!("挖了 {} 下，大宝箱挖了 3 铲，得 10 分", host.digs));
+    }
+
+    #[test]
+    fn comes_back_for_the_big_chest_of_the_last_minute_and_digs_nowhere_else() {
+        let mut host = host(8, square(3), 7);
+        host.score = 3; // From the first visit
+        let (hunt, left) = visit(&mut host, 1540.0 - AHEAD);
+        assert_eq!((host.digs, host.mine, host.score, host.hasty), (0, 3, 13, 0), "digs elsewhere, strikes at the big one, points, too fast");
+        assert!((1542.0..1544.0).contains(&left), "it waits beside the place where the chest comes up, and leaves after the last strike: {left}");
+        assert!(host.silence < 6.0, "the game hears from the figure at least every few seconds: {}", host.silence);
+        assert_eq!(hunt.summary().unwrap(), "大宝箱挖了 3 铲，得 10 分");
+        // Nothing is left to do when the app starts again after that.
+        let (hunt, left) = visit(&mut host, 1570.0);
+        assert!(left < 1571.0 && hunt.summary().is_none(), "{left}");
+    }
+
+    #[test]
+    fn gets_its_share_of_the_big_chest_even_when_the_others_were_faster() {
+        let mut host = host(8, square(3), 7);
+        host.burst = 1541.0;
+        visit(&mut host, 1565.0); // The app was started late
+        assert_eq!((host.digs, host.mine, host.score), (0, 3, 10));
+        // Now it is too late for three strikes.
+        (host.mine, host.score) = (0, 3);
+        let (hunt, left) = visit(&mut host, 1594.5);
+        assert!((1..3).contains(&host.mine) && left < 1600.0, "{} strikes until {left}", host.mine);
+        assert_eq!(hunt.summary().unwrap(), format!("大宝箱挖了 {} 铲，没挖满 3 铲", host.mine));
     }
 
     #[test]

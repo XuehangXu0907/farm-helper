@@ -221,13 +221,15 @@ pub(crate) mod tests {
         pub shut: Vec<i64>,
         /// The gold for everything that was found.
         pub gold: f64,
+        /// The game is updated after so many steps.
+        pub steps_left: Option<usize>,
         seed: u64,
     }
 
     impl Shaft {
         pub fn new(pick: i64, energy: i64, best: i64, seed: u64) -> Self {
             let mine = json!({"level": 5, "floor": 0, "en": energy, "en_max": energy, "fen": 0, "food_deep": 45, "pick": pick, "best": best});
-            let mut shaft = Self { mine, floors: BTreeMap::new(), shut: vec![], gold: 0.0, seed };
+            let mut shaft = Self { mine, floors: BTreeMap::new(), shut: vec![], gold: 0.0, steps_left: None, seed };
             shaft.show(0);
             shaft
         }
@@ -278,6 +280,10 @@ pub(crate) mod tests {
 
         /// Takes one step and returns what happened, or why the game does not allow it.
         pub fn answer(&mut self, body: &Value) -> Result<Value, &'static str> {
+            if self.steps_left == Some(0) {
+                return Err("农场暂时连不上，过一会儿再试");
+            }
+            self.steps_left = self.steps_left.map(|steps| steps - 1);
             let here = number(&self.mine["floor"]);
             let floors: Floors = self.floors.iter().map(|(number, (floor, _))| (*number, floor.clone())).collect();
             let goal = match text(&body["action"]) {

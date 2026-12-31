@@ -70,7 +70,12 @@ fn break_line(job: &mut LayoutJob, range: Range<usize>) {
 
 /// Text that takes as many lines as it needs, in the language of the window.
 pub fn paragraph(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
-    let galley = layout(ui, LayoutJob::simple(say(text), font, color, ui.available_width()));
+    quote(ui, &say(text), font, color);
+}
+
+/// The same for the words of somebody else, which stay as they are.
+pub fn quote(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
+    let galley = layout(ui, LayoutJob::simple(text.to_owned(), font, color, ui.available_width()));
     ui.label(galley);
 }
 

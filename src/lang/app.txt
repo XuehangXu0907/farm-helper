@@ -62,7 +62,16 @@
 自动潜水 | dive | 자동 잠수
 在后台打开网页真的去潜 | really dives on the farm page in the background | 백그라운드에서 농장 웹페이지를 열어 실제로 잠수
 挖宝大赛 | treasure contest | 보물찾기 대회
-每天一场，挖到第一个宝箱就有参与奖，马上回来，不争名次。在岛上时不收菜不偷菜 | once a day. The first chest is enough for the prize for taking part, so the app goes home then and does not compete for a place. No harvesting or stealing while it is on the island | 하루 한 번. 첫 상자를 찾으면 참가상을 받을 수 있어 바로 돌아오고, 순위는 노리지 않음. 섬에 있는 동안 수확과 서리는 안 함
+每天一场，挖到第一个宝箱就有参与奖，马上回来，不争名次。最后一分钟再去挖大宝箱，挖满 3 铲拿 1 枚海盗金币。在岛上时不收菜不偷菜 | once a day. The first chest is enough for the prize for taking part, so the app goes home then and does not compete for a place. For the last minute it comes back to the big chest, where 3 strikes bring 1 pirate coin. No harvesting or stealing while it is on the island | 하루 한 번. 첫 상자를 찾으면 참가상을 받을 수 있어 바로 돌아오고, 순위는 노리지 않음. 마지막 1분에 다시 가서 큰 보물 상자를 3번 파고 해적 금화 1개를 받음. 섬에 있는 동안 수확과 서리는 안 함
+自动打峡谷 | play Rift Frenzy | 협곡 광란 자동 전투
+在后台打开网页真的去打，不显示画面，几乎不占 CPU，内存约 {#} MB | really plays on the farm page in the background, without a picture. That takes hardly any processor time and about {} MB of memory | 백그라운드에서 농장 웹페이지를 열어 실제로 싸움. 화면은 그리지 않아 CPU는 거의 안 쓰고 메모리는 약 {} MB 씀
+用阿卡丽打青铜，把当天的金币和徽记领满，一局约 {#} 分钟 | Akali plays Bronze until the gold and the marks of the day are full, about {} minutes a battle | 아칼리로 브론즈를 돌며 그날의 골드와 표식을 모두 받음. 한 판에 약 {}분
+农场照常干活，比赛前和全屏时不开新局 | the farm goes on meanwhile. No battle begins right before a contest or while something fills the screen | 그동안 농장은 하던 대로 돌아감. 대회 직전이나 전체 화면일 때는 새 판을 시작하지 않음
+你自己在网页上打的时候它不打，等你打完 {#} 分钟再开 | while you play a battle on the page yourself it stays away, and begins its next one {} minutes after yours | 직접 페이지에서 싸우는 동안에는 싸우지 않고, 끝난 뒤 {}분이 지나면 다시 시작함
+每个英雄都通关 | win with every hero | 모든 영웅으로 승리하기
+还没赢过的英雄轮流去打青铜，赢一局就算通关 | heroes that have not won yet take turns on Bronze until each has won one battle | 아직 이기지 못한 영웅들이 번갈아 브론즈에서 싸워 한 판씩 이김
+输了先换下一个，一个英雄一天最多 {#} 局 | after a defeat the next hero has its turn, at most {} battles a day for each | 지면 다음 영웅 차례이고, 영웅마다 하루 최대 {}판
+都通关以后照常打 | after that the battles go on as before | 모두 이기고 나면 평소대로 싸움
 偷菜 | steal | 서리
 菜熟后 15 分钟内只有主人能收，能偷后随机等 1 到 5 秒去偷 | for 15 minutes only the owner can take ripe crops. After that it waits a random 1 to 5 seconds | 익은 뒤 15분은 주인만 거둘 수 있음. 그 뒤 1~5초를 무작위로 기다렸다가 서리
 帮邻居浇水 | water for neighbors | 이웃 밭 물주기
@@ -120,6 +129,9 @@
 矿洞和潜水 | mine & diving | 광산과 잠수
 矿洞 | mine | 광산
 潜水 | diving | 잠수
+峡谷狂潮 | Rift Frenzy | 협곡 광란
+峡谷强化 | Rift upgrades | 협곡 강화
+徽记商店 | mark shop | 표식 상점
 邻居 | neighbors | 이웃
 好友 | friends | 친구
 偷菜记录 | thefts | 서리 기록
@@ -162,9 +174,12 @@
 下一场 | next | 다음 대회
 上一场 | last | 지난 대회
 挖宝大赛马上开始 | the treasure contest is about to begin | 보물찾기 대회가 곧 시작됨
+大宝箱马上出来 | the big chest of the treasure contest is about to come up | 보물찾기 대회의 큰 보물 상자가 곧 나타남
 挖宝大赛进行中 | treasure contest running | 보물찾기 대회 진행 중
 还剩 {#} 分 {#} 秒 | {} min {} s left | {}분 {}초 남음
 挖了 {#} 下 | {} digs | {}번 팜
+大宝箱挖了 {#} 铲 | {} strikes at the big chest | 큰 보물 상자를 {}번 팜
+没挖满 {#} 铲 | it takes {} | {}번을 채우지 못함
 开了 {#} 个宝箱 | opened {} chests | 보물 상자 {}개 엶
 大 {#} 个 | {} big | 큰 것 {}개
 中 {#} 个 | {} medium | 중간 것 {}개
@@ -484,6 +499,58 @@
 升了也不会多赚 | the next level would not bring more | 올려도 더 벌지 못함
 一次约捞多少、装备多赚多少，是让应用在录下来的真实海底上潜几百次算出来的，任务奖金不算在内 | the gold a dive brings, and what better gear adds, come from letting the app dive hundreds of times in seas recorded from the real game. The pay for tasks is not included | 한 번에 얼마를 버는지, 장비가 얼마를 더하는지는 실제 게임에서 기록한 바다에서 앱이 수백 번 잠수해 본 결과입니다. 임무 보상은 빠져 있습니다
 
+# Battles
+正在用{}打{} | {} is fighting on {} | {}으로/로 {} 전투 중
+正在用{}打钻石 | {} is fighting on Diamond | {}으로/로 다이아몬드 전투 중
+已经 {} | for {} so far | {}째
+拿到 {#}/{#} 金币、{#}/{#} 枚徽记 | {}/{} gold and {}/{} marks | 골드 {}/{}, 표식 {}/{}
+成绩 | record | 성적
+还没打赢过 | nothing won yet | 아직 이긴 적 없음
+打赢过{} | has won {} | {} 승리
+打赢过钻石 | has won Diamond | 다이아몬드 승리
+最高 {#} 分 | best score {} | 최고 {}점
+{#}/{#} 个通关 | {}/{} have won | {}/{}명 승리
+还差 {} | still missing: {} | 남은 영웅: {}
+{#} 个都通关了 | all {} have won | {}명 모두 승리
+青铜 | Bronze | 브론즈
+白银 | Silver | 실버
+黄金 | Gold | 골드
+王者 | Challenger | 챌린저
+每级 +{} | +{} each | 레벨마다 +{}
+每级 −{} | −{} each | 레벨마다 −{}
+每级伤害 +{#}%、冷却 −{#}% | +{}% damage and −{}% cooldown each | 레벨마다 피해 +{}%, 재사용 대기시간 −{}%
+{#}/{#} 级 | level {}/{} | 레벨 {}/{}
+满级 | full | 최고 레벨
+{#} 枚徽记 | {} mark(s) | 표식 {}개
+这周还能换 {#} 次 | {} more this week | 이번 주 {}번 더 교환 가능
+这周已经换完 | all taken for this week | 이번 주는 모두 교환함
+徽记换 | mark shop | 표식 교환
+一局的分 | the points of a battle | 한 판의 점수
+每打倒一个敌人 {#} 分 | {} for each foe | 적 하나에 {}점
+每个首领 {#} 分 | {} for each boss | 우두머리 하나에 {}점
+打败男爵再加 {#} 分 | {} more for beating the baron | 남작을 이기면 {}점 추가
+最后乘上难度 | and all of it times the difficulty | 마지막에 난이도만큼 곱함
+{} {#} 倍 | {} ×{} | {} {}배
+钻石 {#} 倍 | Diamond ×{} | 다이아몬드 {}배
+排行榜只看一周里最高的一局 | the ranking only counts the best battle of a week | 순위표에는 한 주에서 가장 높은 판만 들어감
+用{}打赢{} | {} won {} | {}으로/로 {} 승리
+用{}打赢钻石 | {} won Diamond | {}으로/로 다이아몬드 승리
+用{}在{}坚持了 {} | {1} held out {3} on {2} | {}으로/로 {}에서 {} 버팀
+用{}在钻石坚持了 {} | {} held out {} on Diamond | {}으로/로 다이아몬드에서 {} 버팀
+通关的英雄 {#}/{#} | heroes that have won {}/{} | 승리한 영웅 {}/{}
+今天的奖励已经领满 | the rewards of the day are full | 오늘 보상은 모두 받음
+但游戏没有记上 | but the game did not count it | 하지만 게임에 기록되지 않음
+用时 {} | in {} | {} 걸림
+{#} 秒 | {} s | {}초
+{#} 分 {#} 秒 | {} min {} s | {}분 {}초
+最高分 {#} | best score now {} | 최고 점수 {}
+结算了没打完的一局 | settled a battle that was left open | 끝나지 않은 판을 정산함
+网页停住了 | the page stood still | 웹페이지가 멈춤
+这一局没能结束 | the battle could not be ended | 판을 끝내지 못함
+程序出错了 | something went wrong in the app | 앱에서 오류가 남
+点了开始，没有开局 | the start button did not start a battle | 시작을 눌렀지만 판이 시작되지 않음
+这个难度还没解锁 | this difficulty is still locked | 이 난이도는 아직 잠겨 있음
+
 # Fishing
 现在放进仓库 | goes into the barn now | 지금은 창고에 넣음
 现在当场卖掉 | is sold right away now | 지금은 바로 판매
@@ -725,6 +792,8 @@ Edge 启动太慢 | Edge took too long to start | Edge가 너무 늦게 시작�
 要看着画面挑 | you have to see them to choose | 화면을 보고 골라야 함
 拔菜、种树砍树、加急加工 | uproot crops, trees, rush goods | 작물 뽑기, 나무 심고 베기, 가공 서두르기
 用得少，做了不能反悔 | rarely useful, and cannot be undone | 쓸 일이 적고 되돌릴 수 없음
+重置峡谷强化，换峡谷的称号和头饰 | resetting Rift upgrades, Rift titles and hats | 협곡 강화 초기화, 협곡 칭호와 모자
+重置会退掉全部强化，称号和头饰只是好看 | a reset takes back all upgrades. Titles and hats are only for looks | 초기화하면 강화가 모두 취소됨. 칭호와 모자는 꾸미기용
 版本 {#} | version {} | 버전 {}
 自动更新 | automatic updates | 자동 업데이트
 有新版就自己下载，在不打扰你的时候换上。农场会先做完手上的事 | gets new versions by itself and switches when it does not disturb you. The farms finish what they are doing first | 새 버전이 나오면 알아서 내려받아 방해되지 않을 때 교체. 농장은 하던 일을 먼저 끝냄
@@ -770,3 +839,186 @@ Windows 不让它运行 | Windows does not let it run | Windows가 실행을 막
 没能换上 {#} | could not switch to {} | {}으로/로 교체하지 못함
 打开农场助手 | open Farm Helper | 농장 도우미 열기
 退出，农场不再自动跑 | quit and stop the farms | 종료하고 농장 멈추기
+
+# Updates of the game
+游戏更新 | game updates | 게임 업데이트
+改了什么 | what changed | 바뀐 점
+公告 | announcements | 공지
+游戏在更新 | the game is being updated | 게임 업데이트 중
+稍后自动继续 | goes on by itself soon | 잠시 후 자동으로 계속
+游戏更新了 | the game was updated | 게임이 업데이트됨
+公告：{=} | announcement: {} | 공지: {}
+新出现 | new | 새로 나옴
+看看 | have a look | 보기
+看不懂游戏的网页 | could not read the page of the game | 게임 페이지를 읽지 못함
+游戏一更新，应用就拿规则和网页上的文字跟更新前比，列出不一样的。它每 10 分钟看一次，等更新停了 10 分钟再比。只改了画面，或者没写出来的，这里看不到。 | after an update of the game, the app compares the rules and the texts of the page with those from before, and lists what is different. It looks every 10 minutes, and compares once 10 minutes went by without another update. What changed only in the pictures, or is written nowhere, cannot be seen here. | 게임이 업데이트되면 앱이 규칙과 웹페이지의 글을 이전과 비교해 달라진 점을 보여 줌. 10분마다 확인하고, 업데이트가 10분 동안 더 없으면 비교함. 그림만 바뀌었거나 글로 적히지 않은 것은 여기에 나오지 않음.
+还没看过游戏的网页 | the app did not look at the page of the game yet | 아직 게임 페이지를 확인하지 않음
+最近一次更新 | latest update | 최근 업데이트
+从那以后还没有能列出来的改动 | since then there was nothing to list | 그 뒤로 보여 줄 변경이 없음
+没看出改了什么 | nothing that can be listed | 보여 줄 변경이 없음
+上次没看成 | the last look did not work | 지난번 확인 실패
+还没读到公告 | no announcements yet | 아직 읽은 공지가 없음
+公告和游戏里的句子是原文，没有翻译。 | the announcements and the sentences of the game are not translated. | 공지와 게임 속 문장은 번역하지 않은 원문임.
+规则 | rules | 규칙
+新出现的词 | new words | 새로 나온 낱말
+新的句子 | new sentences | 새 문장
+原来 | before | 이전
+另外 {#} 句 | {} more | {}개 더 보기
+还有 {#} 处没有列出来。 | {} more are not listed. | 그 밖의 {}곳은 보여 주지 않음.
+{} 等 {#} 个 | {} and more, {} in all | {} 등 {}개
+新增{} | new: {} | 추가: {}
+没有了{} | gone: {} | 사라짐: {}
+{} {} → {} | {} {} → {} | {} {} → {}
+{}改名为{} | {} is now called {} | {} 새 이름: {}
+「{}」改成「{}」 | "{}" is now "{}" | 「{}」 대신 「{}」
+多了说明「{}」 | new text "{}" | 새 설명 「{}」
+去掉了「{}」 | no longer there: "{}" | 없어진 설명 「{}」
+{}有调整 | {} changed | {} 조정됨
+数值有调整 | some numbers changed | 수치가 조정됨
+还有 {#} 处改动 | {} more changes | 변경 {}곳 더
+大赛广场 | contest square | 대회 광장
+虫子 | insects | 곤충
+作物 | crops | 작물
+装饰上限 | most decorations | 장식 한도
+装饰 | decorations | 장식
+饮料上限 | most drinks | 음료 한도
+饮料 | drinks | 음료
+布置农场 | decorating the farm | 농장 꾸미기
+大赛奖品 | contest prizes | 대회 상품
+每周活动 | weekly events | 주간 행사
+饲料价 | price of feed | 사료값
+肥料效果 | effect of fertilizer | 비료 효과
+镇民 | townspeople | 마을 사람
+采集点 | places to gather | 채집 장소
+金鱼饵效果 | effect of golden bait | 황금 미끼 효과
+健身房 | gym | 체육관
+物品 | items | 물건
+好感 | affection | 호감도
+最高等级 | highest level | 최고 레벨
+磨坊 | mill | 방앗간
+下矿吃的 | food for the mine | 채굴 음식
+换订单要等 | wait after swapping an order | 주문 교체 대기
+订单要等 | wait for a new order | 새 주문 대기
+宠物上限 | most pets | 펫 한도
+田地 | fields | 밭
+魄罗赛跑 | poro race | 포로 경주
+稀有度 | rarities | 희귀도
+魄罗大赛 | poro contest | 포로 대회
+海里的东西 | things in the sea | 바닷속 물건
+每季天数 | days in a season | 계절 일수
+农场皮肤 | farm skins | 농장 스킨
+钓鱼点 | fishing spots | 낚시터
+兑换摊 | exchange stall | 교환소
+每日任务 | daily tasks | 일일 임무
+城镇 | town | 마을
+祖安 | Zaun | 자운
+鱼饵价 | price of bait | 미끼값
+基础价 | base price | 기본값
+上限 | limit | 한도
+抓贼几率 | chance to catch thieves | 도둑 잡을 확률
+花费 | cost | 비용
+每级花费 | cost of each level | 레벨별 비용
+每次产量 | yield each time | 회당 산출
+每顿饲料 | feed for a meal | 한 끼 사료
+手续费 | fee | 수수료
+金币 | gold | 골드
+小时 | hours | 시간
+血量 | health | 생명력
+每天的委托 | requests a day | 하루 의뢰
+徽记倍数 | times the marks | 표식 배수
+每天的徽记 | marks a day | 하루 표식
+分钟 | minutes | 분
+数量 | amount | 수량
+材料 | ingredients | 재료
+每份 | pack | 묶음
+报酬 | pay | 보수
+每级 | each level | 레벨당
+每天 | a day | 하루
+分数 | points | 점수
+价格 | price | 가격
+分数倍数 | times the points | 점수 배수
+季节加成 | season bonus | 계절 보너스
+种子价 | price of seeds | 씨앗값
+每周限量 | weekly limit | 주간 한도
+每茬产量 | harvest | 수확량
+
+# The towns
+城镇日常 | town routine | 마을 일과
+每天 {#} 件委托，划算的都做，有的要在镇上走过去捡东西 | does the {} errands of the day if they pay off. For some, the figure walks through the town and picks things up | 하루 의뢰 {}건 중 이득인 것은 모두 함. 어떤 것은 마을을 걸어가 물건을 주움
+跟镇上每个人说话，送一样他们喜欢的便宜东西，好感高了回送肥料、零食和英雄碎片 | talks to everybody in town and gives them something cheap that they like. Friends give fertilizer, treats and hero shards | 마을 사람 모두와 이야기하고 좋아하는 값싼 물건을 선물함. 호감도가 오르면 비료, 간식, 영웅 조각을 줌
+祖安的炼金实验室和泵站盖好以后，每天的配方和管道也解 | also solves the mixture and the pipes of the day once the alchemy lab and the pumping station of Zaun are built | 자운의 연금술 연구소와 펌프장이 지어지면 매일 배합과 배관도 풂
+今天的委托 | errands of today | 오늘의 의뢰
+做完 {#} 件 | {} done | {}건 완료
+一天最多 {#} 件 | at most {} a day | 하루 최대 {}건
+{}的委托 | errand for {} | {}의 의뢰
+在镇上找 {#} 样东西 | find {} things in town | 마을에서 물건 {}개 찾기
+找到 {#} 样 | {} found | {}개 찾음
+给{}带句话 | take a message to {} | {}에게 말 전하기
+新的委托 | a new kind of errand | 새로운 종류의 의뢰
+还不会 | not known to the app | 앱이 아직 모름
+今天来不及 | too late for today | 오늘은 시간 부족
+弄不到 | cannot be had | 구할 수 없음
+给 {#} 金币 | pays {} gold | {}골드 줌
+去做 | do it | 하기
+今天满了 | full for today | 오늘은 다 참
+先做别的 | others first | 다른 것 먼저
+不划算 | not worth it | 손해
+这件现在做不了 | cannot be done right now | 지금은 할 수 없음
+说话和送礼 | talks and gifts | 대화와 선물
+还能跟 {#} 个人说话 | {} people to talk to | {}명과 이야기할 수 있음
+送{} | gifts: {} | 선물: {}
+走一圈 | visit all | 한 바퀴 돌기
+今天都走过了 | been to everybody today | 오늘은 모두 만남
+好感 {#} | affection {} | 호감도 {}
+再有 {#} 点送{} | {2} for {1} more | {}점 더 모으면 {}
+再有 {#} 点送{}碎片 ×{#} | {2} shards ×{3} for {1} more | {}점 더 모으면 {} 조각 {}개
+喜欢{} | likes {} | {} 좋아함
+满了 | full | 가득 참
+小铜像 | small bronze statue | 작은 동상
+镇民委托 | errand | 마을 의뢰
+正在镇上帮 {} 找东西… | looking for things in town for {}… | 마을에서 {}의 물건을 찾는 중…
+走不到要找的东西那里 | no way leads to what has to be found | 찾을 물건까지 갈 길이 없음
+跟 {#} 个人说了话 | talked to {} people | {}명과 이야기함
+送了 {} | gave {} | {} 선물함
+好感 +{#} | {} more affection | 호감도 +{}
+{}碎片 | {} shards | {} 조각
+还有 {} | {} left | {} 남음
+升降机的货篮 | basket of the lift | 승강기 바구니
+清风礼包 | fresh air gift | 맑은 바람 선물
+盖房子 | buildings | 건물
+盖好 {#}/{#} | {}/{} built | {}/{} 완공
+正在盖{} | now the {} | {} 짓는 중
+下一处是{} | next is the {} | 다음은 {}
+还没开工 | not started yet | 아직 착공 전
+进度 {#}% | {}% done | 진행도 {}%
+{#} 处都盖好了 | all {} are built | {}곳 모두 완공
+今天还没配 | not tried yet today | 오늘은 아직
+能试 {#} 次 | {} tries | {}번 시도 가능
+试了 {#}/{#} 次 | {}/{} tries used | {}/{}번 시도함
+配成给 {} | pays {} when it is right | 맞히면 {}
+{#} 个银轮和 {#} 瓶药剂 | {} silver wheels and {} potion | 은바퀴 {}개와 물약 {}병
+今天配完了 | done for today | 오늘은 끝남
+拿药剂 | take the potion | 물약 받기
+试一次 | try once | 한 번 시도
+今天接通 {#}/{#} 局 | {}/{} connected today | 오늘 {}/{}판 연결
+每局 {#} 金币 | {} gold each | 판당 {}골드
+全城 {#}/{#} 局 | {}/{} in the whole city | 도시 전체 {}/{}판
+满了就放晴 | then the air clears | 채우면 하늘이 맑아짐
+人人有礼包 | with a gift for everybody | 모두에게 선물
+现在放晴 | the air is clear now | 지금은 맑음
+接一局 | connect the pipes | 배관 연결
+银轮换 | wheel shop | 은바퀴 교환
+{#} 个银轮 | {} silver wheel(s) | 은바퀴 {}개
+委托给的钱比货值高才做，货值算上了占用的地和机器 | an errand has to pay more than its goods are worth, and that includes the plots and machines they take | 의뢰비가 물건값보다 높을 때만 하며, 물건값에는 차지하는 밭과 기계도 들어감
+货值 {#} 金币 | the goods are worth {} gold | 물건값 {}골드
+缺的货先种先做，来得及才接 | missing goods are grown or made first, if there is enough time for that | 모자란 물건은 먼저 기르고 만들며, 시간이 될 때만 받음
+礼物按好感算 | gifts are judged by the affection they bring | 선물은 호감도로 따짐
+{#} 点至少值 {#} 金币，比礼物的价高才送，订单和机器要用的不送 | {} point is worth at least {} gold, and that has to be more than the price of the gift. Nothing is given that orders or machines need | 호감도 {}점은 최소 {}골드 가치이고, 선물값보다 높을 때만 줌. 주문과 기계에 쓸 것은 주지 않음
+房子由全服一起盖，应用不捐货也不捐钱 | all players build together. The app gives neither goods nor gold | 건물은 모든 플레이어가 함께 지음. 앱은 물건도 골드도 기부하지 않음
+配方按每次的提示排除，最多 {#} 次能配出来，游戏给 {#} 次 | each answer rules out some mixtures, so it takes at most {} tries. The game allows {} | 매번 힌트로 배합을 좁혀 최대 {}번이면 맞힘. 게임은 {}번까지 허용
+管道算好了怎么转再交 | the pipes are worked out before anything is sent | 배관은 돌리는 법을 계산한 뒤에 제출함
+每次检查只走一步 | one move with each check | 확인할 때마다 한 수만 둠
+给城镇捐货捐钱、猜拳、喝特调 | giving to the towns, rock paper scissors, the special drink | 마을에 기부, 가위바위보, 특제 음료
+下地沟 | the way down into the Sump | 섬프 탐험
+还没盖好，应用也还不会 | it is not built yet, and the app does not know how to do it | 아직 지어지지 않았고 앱도 아직 할 줄 모름
+捐的收不回来，猜拳是碰运气，特调不够本 | gifts to the town are gone, the game is pure luck, and the drink costs more than it brings | 기부는 돌려받지 못하고, 가위바위보는 운이며, 음료는 본전이 안 됨

@@ -522,6 +522,54 @@
 矿石 | ores | 광석
 海底 | sea floor | 바다 밑
 
+# Permanent upgrades for battles, and what they do
+力量 | strength | 힘
+伤害 | damage | 피해
+体魄 | health | 생명력
+生命 | health | 생명력
+护甲 | armor | 방어력
+每次受到的伤害减少 | less damage from each hit | 받는 피해 감소
+回复 | recovery | 재생
+每秒回血 | health back each second | 초당 생명력 회복
+急速 | haste | 가속
+技能冷却 | cooldown of skills | 스킬 재사용 대기시간
+范围 | area | 범위
+技能范围 | area of skills | 스킬 범위
+移速 | speed | 이동 속도
+移动速度 | movement speed | 이동 속도
+致命 | critical | 치명타
+暴击率 | chance of a critical hit | 치명타 확률
+拾取 | pickup | 획득 범위
+拾取范围 | pickup range | 획득 범위
+成长 | growth | 성장
+经验 | experience | 경험치
+贪婪 | greed | 탐욕
+金币获取 | gold from battles | 골드 획득량
+刷新 | reroll | 새로고침
+每局刷新次数 | rerolls in a battle | 판마다 새로고침 횟수
+复活 | revival | 부활
+阵亡后复活一次 | comes back once after falling | 쓰러지면 한 번 부활
+多重 | multishot | 다중 투사체
+飞行道具数量 | number of projectiles | 투사체 수
+四选一和额外奖励的几率 | chance of a fourth card and of extra rewards | 네 번째 선택지와 추가 보상 확률
+持久 | lasting | 지속
+技能持续时间 | duration of skills | 스킬 지속 시간
+疾射 | fast shot | 속사
+飞行道具速度 | speed of projectiles | 투사체 속도
+诅咒 | curse | 저주
+敌人的数量、速度和生命 | number, speed and health of foes | 적의 수와 속도와 생명력
+跳过 | skip | 건너뛰기
+每局跳过次数 | skips in a battle | 판마다 건너뛰기 횟수
+排除 | ban | 제외
+每局排除次数 | bans in a battle | 판마다 제외 횟수
+寒影 | Five Point Strike | 오연투척검
+霞阵 | Twilight Shroud | 황혼의 장막
+隼舞 | Shuriken Flip | 표창곡예
+表里杀缭乱 | Perfect Execution | 무결처형
+藏宝图 | treasure map | 보물 지도
+海盗金币 | pirate coin | 해적 금화
+万能碎片 | wild shard | 만능 조각
+
 # Champions
 亚托克斯 | Aatrox | 아트록스
 阿狸 | Ahri | 아리
@@ -696,3 +744,12 @@
 基兰 | Zilean | 질리언
 佐伊 | Zoe | 조이
 婕拉 | Zyra | 자이라
+洛克 | Locke | 로크
+尖啸升降机 | Rising Howl lift | 솟구치는 울음 승강기
+炼金实验室 | alchemy lab | 연금술 연구소
+彭斯卡泵站 | Penska pumping station | 펜스카 펌프장
+边境市场 | Boundary Market | 경계 시장
+福根酒馆 | Last Drop tavern | 라스트 드롭 주점
+地沟 | Sump | 섬프
+银轮 | silver wheels | 은바퀴
+祖安英雄碎片 | Zaun hero shards | 자운 영웅 조각

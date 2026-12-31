@@ -1,12 +1,15 @@
 //! What the farm took in, read from the entries in its log.
 
 use crate::costs::{self, Cost, Group, Line};
-use crate::menu::{grouped, is_true, list, number, text as word};
+use crate::menu::{grouped, is_true, list, number, text as word, RIFT};
 use crate::thefts::{local, Day};
+use crate::wild;
+use crate::zaun::{LAB, PUMP};
 use serde_json::Value;
 
 const REWARDS: &str = "奖励";
 const FISHING: &str = "钓鱼";
+const TOWNS: &str = "城镇";
 
 /// The lines of the table with the actions that belong to them. Early versions wrote their logs in English.
 const GOODS: [Group; 6] = [
@@ -17,7 +20,13 @@ const GOODS: [Group; 6] = [
     ("公会订单", &["交公会订单"]),
     ("卖动物", &["卖动物", "送走幼崽"]),
 ];
-const EXTRAS: [Group; 3] = [(REWARDS, &["领奖励"]), (FISHING, &["钓鱼", "Fish", "大鱼"]), ("挖矿、潜水", &["挖矿", "潜水"])];
+const EXTRAS: [Group; 5] = [
+    (REWARDS, &["领奖励"]),
+    (TOWNS, &["镇民委托", LAB, PUMP]),
+    (FISHING, &["钓鱼", "Fish", "大鱼"]),
+    ("挖矿、潜水", &["挖矿", "潜水"]),
+    (RIFT, &[RIFT]),
+];
 /// The entry for goods that others took from the stall while the app looked elsewhere.
 pub const STALL: &str = "摊位";
 
@@ -49,6 +58,8 @@ pub struct Count {
     pub bounties: i64,
     /// All gold from other players.
     pub players: i64,
+    /// Gold from the battles of today.
+    pub battles: i64,
 }
 
 impl Count {
@@ -56,12 +67,12 @@ impl Count {
         let stats = me["stats"].as_object()?;
         let of = |name: &str| stats.get(name).map_or(0, number);
         let bounties = list(&me["fishing"]["bounty"]).filter(|b| is_true(&b["done"])).map(|b| number(&b["gold"])).sum();
-        Some(Self { earned: of("earned"), spent: of("spent"), level: number(&me["level"]), bounties, players: of("stall_gold") })
+        Some(Self { earned: of("earned"), spent: of("spent"), level: number(&me["level"]), bounties, players: of("stall_gold"), battles: number(&me["wild"]["gold"]) })
     }
 
-    /// What the farm took in by itself since then. Others can buy from it at any time.
+    /// What the farm took in by itself since then. Others can buy from it at any time, and battles go on beside everything else.
     pub fn gain(&self, before: Self) -> i64 {
-        (self.earned - self.players) - (before.earned - before.players)
+        (self.earned - self.players) - (before.earned - before.players) - wild::added(before.battles, self.battles)
     }
 }
 
@@ -108,6 +119,8 @@ pub fn add(incomes: &mut Vec<Income>, at: i64, text: &str) {
                 (words.split(" 拉上来了").next().unwrap_or_default().to_owned(), false, 1)
             }
             _ if group == FISHING => ("钓到的鱼".to_owned(), true, 1),
+            LAB | PUMP => (action.to_owned(), true, 1),
+            _ if group == TOWNS => (format!("{}的委托", with.trim_end_matches('）')), false, 1),
             // The game does not say again what it was for.
             _ if words == "任务完成" || words == "领到了" => (with.trim_end_matches('）').to_owned(), false, 1),
             _ => (words.to_owned(), false, 1),
@@ -245,6 +258,9 @@ mod tests {
             ("挖矿：吃了 7 个面包，挖了第 6、26、81 层，得 紫水晶 ×3、728 金币", "挖矿、潜水", "矿洞里的金币", 728, 1),
             ("潜水：捞到 海马 ×1、古金币 ×2，任务奖金 58 金币，今天还能下水 1 次", "挖矿、潜水", "潜水任务", 58, 1),
             ("潜水：捞到 海马 ×1，宝箱里有 58 金币，今天还能下水 1 次", "挖矿、潜水", "潜水任务", 58, 1), // Versions before 1.11.0
+            ("峡谷狂潮：用阿卡丽打赢青铜，得 1,320 金币、15 枚徽记，用时 15 分 21 秒", "峡谷狂潮", "用阿卡丽打赢青铜", 1320, 1),
+            ("峡谷狂潮：用阿卡丽在青铜坚持了 59 秒，得 35 金币", "峡谷狂潮", "用阿卡丽在青铜坚持了 59 秒", 35, 1),
+            ("峡谷狂潮：结算了没打完的一局，得 240 金币", "峡谷狂潮", "结算了没打完的一局", 240, 1),
         ] {
             let all = incomes(&[(NOW, text)]);
             let [income] = &all[..] else { panic!("{all:?} for {text}") };
@@ -364,8 +380,8 @@ mod tests {
     #[test]
     fn reads_what_the_game_counted() {
         let bounty = |gold: i64, done: bool| json!({"gold": gold, "done": done});
-        let me = json!({"level": 9, "stats": {"earned": 100, "spent": 40, "stall_gold": 61}, "fishing": {"bounty": [bounty(75, true), bounty(390, false), bounty(120, true)]}});
-        assert_eq!(Count::read(&me), Some(Count { earned: 100, spent: 40, level: 9, bounties: 195, players: 61 }));
+        let me = json!({"level": 9, "stats": {"earned": 100, "spent": 40, "stall_gold": 61}, "wild": {"gold": 17}, "fishing": {"bounty": [bounty(75, true), bounty(390, false), bounty(120, true)]}});
+        assert_eq!(Count::read(&me), Some(Count { earned: 100, spent: 40, level: 9, bounties: 195, players: 61, battles: 17 }));
         assert_eq!(Count::read(&json!({"level": 9})), None, "the farm of a neighbor does not tell");
     }
 
@@ -381,6 +397,11 @@ mod tests {
         assert_eq!(untold(before, after(1121, 9, 120), 0), (58, words("；升到 9 级，奖励 63 金币")), "the rest lay in a chest");
         assert_eq!(untold(before, after(1004, 8, 0), 4), (0, words("")), "the bounties of a new day");
         assert_eq!(untold(Count::default(), after(1004, 8, 120), 4), (0, words("")), "nothing is known about the time before");
+        // Battles go on beside everything else, and each has an entry of its own.
+        for (battles, now) in [(0, 900), (300, 1200), (1435, 900)] {
+            let after = Count { battles: now, ..after(1958, 8, 120) };
+            assert_eq!(untold(Count { battles, ..before }, after, 0), (58, words("")), "{battles} gold from battles before, {now} after");
+        }
         for gold in [0, 175, 1175] {
             let (_, words) = untold(before, after(1000 + gold, 8, 120 + gold), 0);
             assert_eq!(told(&format!("大鱼：少见 鲤鱼 2.33 kg · 放进仓库了{words}")), gold, "its own words can be read again");

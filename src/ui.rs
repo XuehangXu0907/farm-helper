@@ -1,6 +1,7 @@
 //! The window: a picture of the whole farm, and a page with switches and buttons for each part of it.
 
 mod accounts;
+mod news;
 mod parts;
 mod scene;
 #[cfg(test)]
@@ -53,12 +54,15 @@ const BALANCE: &str = "总账";
 const EARNINGS: &str = "赚在哪里";
 const SPENDING: &str = "花在哪里";
 const AMOUNTS: &str = "每一笔";
+const NEWS: &str = "游戏更新";
+const CHANGES: &str = "改了什么";
+const NOTICES: &str = "公告";
 
 /// A part of the farm, with the switches for what the app can do there on its own.
 struct Part(&'static str, &'static [Auto]);
 
 /// The pages between the overview and the settings, each with the parts in its left and right column.
-const PAGES: [(&str, [&[Part]; 2]); 10] = {
+const PAGES: [(&str, [&[Part]; 2]); 13] = {
     use Auto::*;
     [
         (
@@ -74,20 +78,26 @@ const PAGES: [(&str, [&[Part]; 2]); 10] = {
         ("买卖", [&[Part("仓库", &[Sell])], &[Part("求购和摆摊", &[Market, SellWanted, Stall]), Part("商店", &[])]]),
         ("钓鱼", [&[Part("钓鱼", &[Fish, LandBigFish, Contest, SeaContest])], &[Part("鱼饵", &[])]]),
         ("矿洞和潜水", [&[Part("矿洞", &[Mine, MineFood])], &[Part("潜水", &[Dive]), Part("挖宝", &[Treasure])]]),
+        (menu::RIFT, [&[Part(menu::RIFT, &[Wild, WildHeroes]), Part("徽记商店", &[])], &[Part("峡谷强化", &[])]]),
+        ("城镇", [&[Part(menu::TOWNSFOLK, &[Towns])], &[Part(menu::ZAUN, &[])]]),
         ("邻居", [&[Part(NEIGHBORS, &[Steal, Help])], &[Part(menu::FRIENDS, &[Friends, Poop]), Part(THEFTS, &[])]]),
         ("奖励和升级", [&[Part("奖励", &[Rewards, Tasks, Donate])], &[Part("升级", &[Upgrade, Heroes, Gym])]]),
         ("收支", [&[Part(BALANCE, &[]), Part(EARNINGS, &[]), Part(SPENDING, &[])], &[Part(AMOUNTS, &[])]]),
+        (NEWS, [&[Part(CHANGES, &[])], &[Part(NOTICES, &[])]]),
     ]
 };
 
 /// What the app leaves to the player on the page of the game, and why.
-const ONLY_ON_THE_PAGE: [(&str, &str); 6] = [
+const ONLY_ON_THE_PAGE: [(&str, &str); 9] = [
     ("刮刮乐、赛跑下注", "拿金币碰运气，应用不代做"),
     ("留言、写信、漂流瓶、告示牌", "会发给别人看，要自己写"),
     ("按编号加好友", "要输对方的编号"),
     ("自己定价摆摊", "加价很难卖掉，应用只摆没别的用处的东西"),
     ("英雄换装、皮肤、布置农场", "要看着画面挑"),
     ("拔菜、种树砍树、加急加工", "用得少，做了不能反悔"),
+    ("重置峡谷强化，换峡谷的称号和头饰", "重置会退掉全部强化，称号和头饰只是好看"),
+    ("给城镇捐货捐钱、猜拳、喝特调", "捐的收不回来，猜拳是碰运气，特调不够本"),
+    ("下地沟", "还没盖好，应用也还不会"),
 ];
 
 /// What the player wants to do with the list of farms.
@@ -205,13 +215,22 @@ impl App {
 
     /// Lets a new version take the place of this one, once no farm is in the middle of something.
     fn make_way(&mut self) {
+        self.tell_about_update();
         let hidden = tray::is_hidden();
-        let contest = || self.farms.iter().any(|farm| !lock(&farm.state).contest.is_empty());
-        let due = self.updates.due(|| Moment::now(hidden, contest()));
+        // A battle that goes on is played to its end, like a contest.
+        let is_away = |shared: &Shared| !shared.contest.is_empty() || shared.battle.is_some();
+        let away = || self.farms.iter().any(|farm| is_away(&lock(&farm.state)));
+        let due = self.updates.due(|| Moment::now(hidden, away()));
         let start = || Start { tray: hidden, took_over: true, failed: None, place: tray::place() };
         if self.all_rest(due) && due && self.updates.take_over(start()) {
             tray::quit();
         }
+    }
+
+    /// Battles take long, so none begins while a new version waits for the right moment.
+    fn tell_about_update(&self) {
+        let waits = self.updates.waits();
+        self.farms.iter().for_each(|farm| lock(&farm.state).update_waits = waits);
     }
 
     /// Tells every farm whether a new version wants to take over. Returns true once all of them are at rest.
@@ -239,13 +258,16 @@ impl App {
         }
         let used: Vec<usize> = self.farms.iter().map(|f| lock(&f.state).slot).collect();
         let Some(slot) = bot::free_slot(&used) else { return };
-        let mut config = lock(&self.farms[self.current].state).config.clone();
+        let (mut config, news) = {
+            let shared = lock(&self.farms[self.current].state);
+            (shared.config.clone(), shared.news.clone())
+        };
         config.farm_url.clear();
         config.never_steal.clear();
         config.asked.clear();
         config.not_friends.clear();
         config.chosen = None;
-        let (state, wake) = bot::start(slot, Ok(config), Start::default().hello());
+        let (state, wake) = bot::start(slot, Ok(config), Start::default().hello(), news);
         self.farms.push(FarmView::new(state, wake));
         self.current = self.farms.len() - 1;
     }
@@ -273,7 +295,8 @@ fn top_bar(ctx: &egui::Context, tabs: &[Tab], current: usize, shared: &Shared) -
     egui::TopBottomPanel::top("farms").frame(frame).show_separator_line(false).show(ctx, |ui| {
         let doing = if shared.status.starts_with("出错") { "稍后重试" } else { &shared.status };
         let doing = ui.painter().layout_no_wrap(say(doing), regular(BODY), Color32::WHITE);
-        let contest = ui.painter().layout_no_wrap(say(&shared.contest), regular(SMALL), GOLD);
+        let away = if shared.contest.is_empty() { battle(shared).unwrap_or_default() } else { shared.contest.clone() };
+        let contest = ui.painter().layout_no_wrap(say(&away), regular(SMALL), GOLD);
         ui.horizontal_top(|ui| {
             let width = doing.size().x.max(contest.size().x);
             let room = ui.available_width() - width - 20.0;
@@ -357,6 +380,22 @@ fn raptor_notice(ctx: &egui::Context, shared: &mut Shared) -> bool {
     read
 }
 
+/// Tells that the game is not the same any more, until the player had a look. Returns true when they want to.
+fn news_notice(ctx: &egui::Context, shared: &Shared) -> bool {
+    let headlines = news::headlines(&shared.news.lock());
+    let mut open = false;
+    if !headlines.is_empty() {
+        banner(ctx, "news", LEAF, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(say("游戏更新了")).font(bold(TITLE)));
+                open = banner_button(ui, "看看");
+            });
+            headlines.iter().for_each(|line| quote(ui, line, regular(BODY), Color32::WHITE));
+        });
+    }
+    open
+}
+
 /// How wide the list of pages is, so that each title fits beside the number of things to do there.
 fn list_width(ctx: &egui::Context) -> f32 {
     let width = |title: &str| ctx.fonts(|fonts| fonts.layout_no_wrap(say(title), bold(BODY), INK).size().x);
@@ -391,6 +430,12 @@ fn fact(name: &str, detail: impl Into<String>) -> Row {
     Row { name: name.into(), of_player: false, detail: detail.into(), choices: vec![], fold: Fold::Never }
 }
 
+/// The battle that the app fights now.
+fn battle(shared: &Shared) -> Option<String> {
+    let (battle, since) = shared.battle.as_ref()?;
+    Some(format!("正在{battle}，已经 {}", minutes_text((now() as i64 - since) / 60)))
+}
+
 /// What is left of today, from all over the farm.
 fn today(shared: &Shared) -> Vec<Row> {
     let find = |title: &str, name: Option<&str>| {
@@ -414,6 +459,7 @@ fn today(shared: &Shared) -> Vec<Row> {
         // The rest of it is on its own page.
         ("矿洞", find("矿洞", None).map(|row| format!("{} {}", row.name, row.detail.split('。').next().unwrap_or("")))),
         ("潜水", find("潜水", None).map(detail)),
+        (menu::RIFT, battle(shared).or_else(|| find(menu::RIFT, None).map(detail))),
         ("帮邻居", find(NEIGHBORS, None).map(detail)),
         (menu::SHIP, find("货船和公会", Some(menu::SHIP)).map(detail)),
     ];
@@ -432,6 +478,7 @@ fn facts(title: &str, shared: &Shared) -> Vec<Row> {
             rows
         }
         "挖宝" => treasure_facts(shared),
+        menu::RIFT => battle(shared).map(|battle| fact("现在", battle)).into_iter().collect(),
         "升级" if !shared.upgrades.is_empty() => vec![fact("现在", shared.upgrades.clone())],
         NEIGHBORS => vec![fact("启动后", format!("偷到 {} 个，被咬 {} 次", shared.stolen, shared.bitten))],
         _ => vec![],
@@ -472,6 +519,13 @@ fn explanation(title: &str, shared: &Shared) -> Option<String> {
         menu::CROPS => "算上季节、加成、浇水和施肥，扣掉种子和肥料钱。差不到一成时，自动会种快的那种：地空得快，好接订单。".into(),
         "牧场" => "每分钟的金币按季节、性格和好感算，扣掉饲料。买来的按四季平均，再扣掉买价。".into(),
         "潜水" => "一次约捞多少、装备多赚多少，是让应用在录下来的真实海底上潜几百次算出来的，任务奖金不算在内。".into(),
+        menu::TOWNSFOLK => "委托给的钱比货值高才做，货值算上了占用的地和机器；缺的货先种先做，来得及才接。礼物按好感算：1 点至少值 8 金币，比礼物的价高才送，订单和机器要用的不送。".into(),
+        menu::ZAUN => "房子由全服一起盖，应用不捐货也不捐钱。配方按每次的提示排除，最多 6 次能配出来，游戏给 7 次。管道算好了怎么转再交。每次检查只走一步。".into(),
+        menu::RIFT => {
+            let times = |level: &Value| format!("{} {} 倍", menu::text(&level["name"]), level["score"].as_f64().unwrap_or(1.0));
+            let times = menu::list(&shared.catalog["wild"]["diff"]).map(times).collect::<Vec<_>>().join("、");
+            format!("一局的分：每打倒一个敌人 1 分，每个首领 100 分，打败男爵再加 500 分，最后乘上难度：{times}。排行榜只看一周里最高的一局。")
+        }
         "配方" => "成品的价减去原料的成本，再除以要的分钟数。仓库里有的原料按能卖的价算；缺的要先种、先做，成本和时间也算进去。价低的日子不卖，所以至少按平时的价算。".into(),
         _ => return None,
     })
@@ -542,6 +596,9 @@ impl FarmView {
         let mut wish = top_bar(ctx, tabs, current, shared);
         self.banners(ctx, shared);
         let mut changed = raptor_notice(ctx, shared);
+        if news_notice(ctx, shared) {
+            self.open(NEWS, shared);
+        }
         if shared.config.farm_url.is_empty() {
             egui::CentralPanel::default().show(ctx, |ui| {
                 self.languages(ui);
@@ -598,6 +655,13 @@ impl FarmView {
         wish
     }
 
+    fn open(&mut self, page: &'static str, shared: &Shared) {
+        self.page = page;
+        if page == NEWS {
+            shared.news.set_read();
+        }
+    }
+
     /// The list of pages at the left.
     fn list(&mut self, ctx: &egui::Context, shared: &Shared, width: f32) {
         let frame = Frame::new().fill(SHADE).inner_margin(Margin::symmetric(0, 10));
@@ -609,16 +673,18 @@ impl FarmView {
                     let rows = shared.menu.iter().filter(|s| s.title == title).flat_map(|s| &s.rows);
                     rows.filter(|r| r.is_todo(&shared.config)).count()
                 };
+                let unread = shared.news.lock().unread();
                 let mut open = |ui: &mut Ui, title: &'static str, count: usize| {
                     if entry(ui, self.page == title, title, count) {
-                        self.page = title;
+                        self.open(title, shared);
                     }
                 };
                 open(ui, OVERVIEW, 0);
                 open(ui, SWITCHES, 0);
                 ui.add_space(12.0);
                 for (page, parts) in &PAGES {
-                    open(ui, page, parts.iter().copied().flatten().map(|Part(title, _)| todo(title)).sum());
+                    let todo = parts.iter().copied().flatten().map(|Part(title, _)| todo(title)).sum();
+                    open(ui, page, if *page == NEWS { unread } else { todo });
                 }
                 ui.add_space(12.0);
                 open(ui, SETTINGS, 0);
@@ -716,6 +782,8 @@ impl FarmView {
             EARNINGS => accounts::earnings(ui, shared),
             SPENDING => accounts::spending(ui, shared),
             AMOUNTS => accounts::amounts(ui, shared, &mut self.shown),
+            CHANGES => news::changes(ui, &shared.news.lock()),
+            NOTICES => news::notices(ui, &shared.news.lock()),
             _ => return self.listed_part(ui, shared, title, autos),
         }
         false
@@ -743,7 +811,13 @@ impl FarmView {
             let unfold = autos.is_empty() && title != "商店";
             pressed = part_rows(ui, title, &rows, unfold, &busy, &mut self.confirm);
         }
-        let explained = if title == "潜水" { "一次约捞" } else { "每分钟" };
+        let explained = match title {
+            "潜水" => "一次约捞",
+            menu::RIFT => " 分",
+            menu::TOWNSFOLK => "金币",
+            menu::ZAUN => "盖好",
+            _ => "每分钟",
+        };
         if let Some(how) = explanation(title, shared).filter(|_| rows.iter().any(|row| row.detail.contains(explained))) {
             ui.add_space(4.0);
             note(ui, &how);

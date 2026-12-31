@@ -7,6 +7,7 @@ use crate::start::{Place, Start};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Sender};
+use std::time::Duration;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
@@ -25,6 +26,7 @@ const MENU_OPEN: usize = 1;
 const MENU_QUIT: usize = 2;
 const HIDDEN_FRAME: u32 = 1000; // Milliseconds between two frames of the hidden window
 const SOON: u32 = 100; // Milliseconds until the window should have reacted
+const START: u32 = 10_000; // Milliseconds that a copy may need until it has its icon
 
 /// The main window, for the callbacks that Windows calls without any data of ours.
 static MAIN: AtomicIsize = AtomicIsize::new(0);
@@ -77,19 +79,24 @@ pub fn keeps_running() -> bool {
     ICON_SHOWN.load(Relaxed) && !QUITTING.load(Relaxed)
 }
 
-/// Opens the window of the copy that already runs, unless it was Windows that started this one.
+/// Opens the window of the copy that already runs, unless it was Windows that started this one. That copy may have started
+/// only a moment ago.
 pub fn open_running(key: u16, start: &Start) {
     if start.tray {
         return;
     }
-    unsafe {
-        let window = FindWindowW(wide(CLASS).as_ptr(), wide(&key.to_string()).as_ptr());
-        if !window.is_null() {
-            let mut process = 0;
-            GetWindowThreadProcessId(window, &mut process);
-            AllowSetForegroundWindow(process);
-            PostMessageW(window, OPEN, 0, 0);
+    for _ in 0..START / SOON {
+        unsafe {
+            let window = FindWindowW(wide(CLASS).as_ptr(), wide(&key.to_string()).as_ptr());
+            if !window.is_null() {
+                let mut process = 0;
+                GetWindowThreadProcessId(window, &mut process);
+                AllowSetForegroundWindow(process);
+                PostMessageW(window, OPEN, 0, 0);
+                return;
+            }
         }
+        std::thread::sleep(Duration::from_millis(SOON.into()));
     }
 }
 
@@ -277,20 +284,44 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
 mod tests {
     use super::*;
 
+    /// The hidden window of another copy. It belongs to the thread that calls this, and is never shown.
+    fn copy(key: u16) -> HWND {
+        let class = wide(CLASS);
+        // SAFETY: plain Win32 calls.
+        unsafe {
+            let description = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), lpszClassName: class.as_ptr(), ..Default::default() };
+            RegisterClassW(&description);
+            CreateWindowExW(0, class.as_ptr(), wide(&key.to_string()).as_ptr(), 0, 0, 0, 0, 0, null_mut(), null_mut(), null_mut(), null())
+        }
+    }
+
+    fn is_asked(window: HWND) -> bool {
+        unsafe { PeekMessageW(&mut MSG::default(), window, OPEN, OPEN, PM_REMOVE) != 0 }
+    }
+
     #[test]
     fn only_the_player_opens_the_window_of_a_copy_that_runs() {
-        let (class, key) = (wide(CLASS), 1);
-        // SAFETY: plain Win32 calls. The window belongs to this thread and is never shown.
-        let window = unsafe {
-            let class = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), lpszClassName: class.as_ptr(), ..Default::default() };
-            RegisterClassW(&class);
-            CreateWindowExW(0, class.lpszClassName, wide(&key.to_string()).as_ptr(), 0, 0, 0, 0, 0, null_mut(), null_mut(), null_mut(), null())
-        };
-        let is_asked = || unsafe { PeekMessageW(&mut MSG::default(), window, OPEN, OPEN, PM_REMOVE) != 0 };
+        let (key, window) = (1, copy(1));
         open_running(key, &Start { tray: true, ..Default::default() });
-        assert!(!is_asked(), "Windows started the other copy after the player had already opened this one");
+        assert!(!is_asked(window), "Windows started the other copy after the player had already opened this one");
         open_running(key, &Start::default());
-        assert!(is_asked());
+        assert!(is_asked(window));
         unsafe { DestroyWindow(window) };
+    }
+
+    #[test]
+    fn a_copy_that_has_just_started_opens_its_window_as_soon_as_it_has_one() {
+        let (over, wait) = channel();
+        let other = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let window = copy(2);
+            wait.recv().unwrap();
+            let asked = is_asked(window);
+            unsafe { DestroyWindow(window) };
+            asked
+        });
+        open_running(2, &Start::default());
+        over.send(()).unwrap();
+        assert!(other.join().unwrap(), "the player would have to click once more");
     }
 }

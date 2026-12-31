@@ -32,7 +32,7 @@ impl Autostart {
         Self {
             windows: r"Software\Microsoft\Windows\CurrentVersion".into(),
             shortcuts: roaming.join(r"Microsoft\Windows\Start Menu\Programs\Startup"),
-            exe: std::env::current_exe().unwrap_or_default(),
+            exe: crate::handover::place(),
         }
     }
 

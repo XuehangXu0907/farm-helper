@@ -4,6 +4,7 @@ use crate::bot::{Config, AUTO_CROP, MAX_UPGRADE_COST, UPGRADE_RESERVE};
 use crate::club;
 use crate::dive;
 use crate::eta::{self, Served, Time};
+use crate::folk::{self, Errand};
 use crate::friends;
 use crate::market;
 use crate::menu::{act, is_true, item_info, list, needs, number, ready_animals, ready_crafts, rewards, text, waiting_animals, Request};
@@ -35,8 +36,6 @@ const OVEN_ROUNDS: i64 = 2; // Wheat for so many loaves is kept growing for each
 /// The parts of other goods keep, but a request may be gone tomorrow. So it comes first when it earns nearly as much.
 const CANNOT_WAIT: f64 = 1.1;
 const TASK_MARGIN: f64 = 120.0; // A task has to be done this many seconds before the day ends
-/// The order in which heroes are collected, by the perk they improve. The others help less.
-const HERO_PERKS: [&str; 4] = ["harvest", "soil", "trade", "pasture"];
 pub const BREAD: &str = "bread"; // Made whenever no order needs something else
 
 #[derive(Clone, Copy)]
@@ -53,6 +52,8 @@ pub struct Outlook<'a> {
     wanted: Vec<Want<'a>>,
     pub deliveries: Vec<Request>,
     pub served: Vec<Served>,
+    /// What the people of the towns ask for and the farm can do now.
+    pub errands: Vec<Errand<'a>>,
 }
 
 pub fn stock_of(stock: &HashMap<&str, i64>, item: &str) -> i64 {
@@ -100,6 +101,16 @@ pub fn outlook<'a>(game: &'a Value, catalog: &Value, config: &Config) -> Outlook
     let served = eta::serve(game, catalog, config);
     let mut stock: HashMap<&str, i64> = needs(&me["barn"]).map(|(item, count)| (item.as_str(), count)).collect();
     let (mut wanted, mut deliveries) = (Vec::new(), Vec::new());
+    let mut errands = if config.towns { folk::errands(game, catalog, config) } else { vec![] };
+    errands.retain(|errand| {
+        let Some((item, count)) = errand.goods() else { return true };
+        let there = stock_of(&stock, item).min(count);
+        *stock.entry(item).or_default() -= there; // Neither an order nor the shop gets these
+        if there < count {
+            wanted.push(Want { item, count: count - there, deadline: game["day_end"].as_f64() });
+        }
+        there == count
+    });
     let ship = &me["ship"];
     let task_crate = task_crate(game, catalog, config);
     if let Some(i) = task_crate {
@@ -156,7 +167,7 @@ pub fn outlook<'a>(game: &'a Value, catalog: &Value, config: &Config) -> Outlook
             deliveries.push(act("开船", json!({"action": "ship_send"})));
         }
     }
-    Outlook { stock, wanted, deliveries, served }
+    Outlook { stock, wanted, deliveries, served, errands }
 }
 
 pub fn recipe<'a>(me: &Value, catalog: &'a Value, item: &str) -> Option<&'a Value> {
@@ -319,7 +330,7 @@ pub fn automatic(game: &Value, catalog: &Value, config: &Config) -> Vec<Request>
         }
     }
     if config.heroes {
-        todo.extend(next_hero(me, catalog));
+        todo.extend(next_hero(me, catalog, config));
     }
     if config.pets {
         let trainable = |p: &&Value| (1..number(&me["pet_cap"])).contains(&number(&p["level"]));
@@ -433,8 +444,8 @@ pub fn better_gear(gear: &Value) -> Request {
     act(format!("升级{}", text(&gear["name"])), json!({"action": "dive_gear", "gear": gear["id"]}))
 }
 
-/// Unlocks as many heroes as possible, because each one adds the same bonus. Universal shards are kept for that.
-fn next_hero(me: &Value, catalog: &Value) -> Option<Request> {
+/// Unlocks as many heroes as possible, because each one adds the same bonus until that is full. Universal shards are kept for that.
+fn next_hero(me: &Value, catalog: &Value, config: &Config) -> Option<Request> {
     let (hero, rules) = (&me["hero"], &catalog["hero"]);
     let level = |id: &str| number(&hero["have"][id]);
     let shards = |id: &str| number(&hero["sh"][id]);
@@ -453,19 +464,22 @@ fn next_hero(me: &Value, catalog: &Value) -> Option<Request> {
     if let Some(id) = better {
         return Some(act(format!("升级英雄（{}）", name(id)), json!({"action": "hero_up", "hero": id})));
     }
-    let price = number(&rules["unlock"]);
-    let free = number(&hero["free"]) > 0;
-    let missing = |id: &str| (price - shards(id)).max(0);
-    let rank = |id: &str| {
-        let perk = text(&rules["roles"][text(&rules["role"][id])]["perk"]);
-        HERO_PERKS.iter().position(|p| *p == perk).unwrap_or(HERO_PERKS.len())
-    };
-    // A free pick saves the most with a hero that has no shards yet.
-    let cost = |id: &str| if free { shards(id) } else { missing(id) };
+    let worth = Worth::new(me, catalog, config);
     let locked = list_keys(&rules["role"]).filter(|id| level(id) == 0);
-    let best = locked.min_by_key(|id| (cost(id), rank(id), id.to_string()))?;
-    let possible = price > 0 && (free || missing(best) <= number(&hero["shard"]));
-    possible.then(|| act(format!("解锁英雄（{}）", name(best)), json!({"action": "hero_unlock", "hero": best})))
+    let best = if number(&hero["free"]) > 0 {
+        // A free pick saves the most with a hero that has no shards yet.
+        let step = |id: &str| worth.hero_level(id).map_or((0.0, 0), |(gold, missing)| (gold, missing));
+        locked.min_by(|a, b| step(b).0.total_cmp(&step(a).0).then(step(b).1.cmp(&step(a).1)))
+    } else {
+        best_hero(locked, &worth).filter(|id| worth.hero_level(id).is_some_and(|(_, missing)| missing <= number(&hero["shard"])))
+    }?;
+    Some(act(format!("解锁英雄（{}）", name(best)), json!({"action": "hero_unlock", "hero": best})))
+}
+
+/// The hero whose next level brings most gold for the shards that it still takes.
+pub fn best_hero<'a>(heroes: impl Iterator<Item = &'a str>, worth: &Worth) -> Option<&'a str> {
+    let gain = |id: &'a str| worth.hero_level(id).map(|(gold, missing)| (gold / missing.max(1) as f64, id));
+    heroes.filter_map(gain).min_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1))).map(|(_, id)| id)
 }
 
 fn list_keys(map: &Value) -> impl Iterator<Item = &str> {
@@ -841,7 +855,7 @@ pub fn pairs<'a>(me: &'a Value, catalog: &'a Value, config: &Config, now: f64) -
 }
 
 /// Whether an animal brings this product only now and then.
-fn is_rare(catalog: &Value, item: &str) -> bool {
+pub fn is_rare(catalog: &Value, item: &str) -> bool {
     catalog["ranch"]["rare_of"].as_object().is_some_and(|all| all.values().any(|r| r == item))
 }
 
@@ -2395,30 +2409,49 @@ mod tests {
     }
 
     #[test]
-    fn collects_heroes_for_their_bonus() {
-        let catalog = json!({"hero": {"unlock": 3, "up": [3, 5], "max_lv": 3,
+    fn collects_the_heroes_that_bring_most_gold() {
+        let catalog = json!({"hero": {"unlock": 3, "up": [3, 5], "max_lv": 3, "cap": 0.2,
             "role": {"annie": "mage", "bard": "sup", "darius": "fighter", "garen": "fighter", "sona": "sup"},
             "roles": {"mage": {"perk": "soil"}, "sup": {"perk": "trade"}, "fighter": {"perk": "harvest"}},
-            "milestones": [{"need": 1}, {"need": 3}]}});
-        let next = |hero: Value| next_hero(&json!({"hero": hero}), &catalog).map(|r| r.body.to_string());
+            "per_lv": 0.005, "milestones": [{"need": 1}, {"need": 3}]}});
+        // Only orders earn anything here, which supporters make better: 10 gold a day.
+        let config = config(|c| c.deliver_orders = true);
+        let next = |hero: Value| next_hero(&json!({"hero": hero, "day_value_max": 1000}), &catalog, &config).map(|r| r.body.to_string());
         let body = |body: Value| Some(body.to_string());
-        assert_eq!(next(json!({"have": {}, "sh": {"darius": 1}, "shard": 9, "free": 1, "got": []})),
-            body(json!({"action": "hero_unlock", "hero": "garen"})), "the free one goes to a hero without shards");
+        assert_eq!(next(json!({"have": {}, "sh": {"bard": 1}, "shard": 9, "free": 1, "got": []})),
+            body(json!({"action": "hero_unlock", "hero": "sona"})), "the free one goes to a hero without shards");
         assert_eq!(next(json!({"have": {"garen": 1}, "sh": {}, "shard": 9, "free": 0, "got": []})),
             body(json!({"action": "hero_claim", "i": 0})));
         assert_eq!(next(json!({"have": {"garen": 1}, "sh": {"sona": 1}, "shard": 9, "free": 0, "got": [0]})),
-            body(json!({"action": "hero_unlock", "hero": "sona"})), "the cheapest one");
-        assert_eq!(next(json!({"have": {"garen": 1}, "sh": {}, "shard": 3, "free": 0, "got": [0]})),
-            body(json!({"action": "hero_unlock", "hero": "darius"})));
+            body(json!({"action": "hero_unlock", "hero": "sona"})), "the cheaper one of two that are as good");
+        assert_eq!(next(json!({"have": {"garen": 1}, "sh": {"darius": 1}, "shard": 3, "free": 0, "got": [0]})),
+            body(json!({"action": "hero_unlock", "hero": "bard"})), "worth more than the shard that the other one saves");
+        assert_eq!(next(json!({"have": {"garen": 1}, "sh": {"darius": 2}, "shard": 2, "free": 0, "got": [0]})), None, "waits for the better one");
+        let bonus = |trade: f64| json!({"have": {"garen": 1}, "sh": {"darius": 1}, "shard": 3, "free": 0, "got": [0], "bonus": {"trade": trade, "soil": 0.015}});
+        assert_eq!(next(bonus(0.195)), body(json!({"action": "hero_unlock", "hero": "bard"})));
+        assert_eq!(next(bonus(0.2)), body(json!({"action": "hero_unlock", "hero": "darius"})), "more of them would not help with the orders");
         assert_eq!(next(json!({"have": {"garen": 1}, "sh": {"garen": 3}, "shard": 2, "free": 0, "got": [0]})),
             body(json!({"action": "hero_up", "hero": "garen"})), "its own shards are of no other use");
         assert_eq!(next(json!({"have": {"garen": 2}, "sh": {"garen": 4}, "shard": 2, "free": 0, "got": [0]})), None);
         assert_eq!(next(json!({"have": {"garen": 3}, "sh": {"garen": 9}, "shard": 2, "free": 0, "got": [0]})), None, "the highest level");
-        assert_eq!(next_hero(&json!({}), &catalog).map(|r| r.body), None);
+        assert_eq!(next_hero(&json!({}), &catalog, &config).map(|r| r.body), None);
         let mut named = catalog.clone();
         named["champs"] = json!({"darius": {"name": "德莱厄斯"}});
         let free = json!({"hero": {"have": {}, "sh": {}, "shard": 0, "free": 1, "got": []}});
-        assert_eq!(next_hero(&free, &named).unwrap().name, "解锁英雄（德莱厄斯）");
+        assert_eq!(next_hero(&free, &named, &Config::default()).unwrap().body["hero"], "annie", "without orders nobody is better");
+        named["hero"]["role"] = json!({"darius": "fighter"});
+        assert_eq!(next_hero(&free, &named, &Config::default()).unwrap().name, "解锁英雄（德莱厄斯）");
+
+        // Shards that are bought for one hero go where the next level costs least for what it brings.
+        let best = |hero: Value, heroes: &[&str]| {
+            let me = json!({"hero": hero, "day_value_max": 1000});
+            best_hero(heroes.iter().copied(), &Worth::new(&me, &catalog, &config)).map(str::to_owned)
+        };
+        let have = json!({"have": {"bard": 1, "garen": 1}, "sh": {"garen": 2}});
+        assert_eq!(best(have.clone(), &["annie", "bard", "garen"]).as_deref(), Some("bard"), "three more shards for the second level");
+        assert_eq!(best(have.clone(), &["annie", "garen"]).as_deref(), Some("annie"), "a new hero also counts for the rewards");
+        assert_eq!(best(json!({"have": {"bard": 2}, "sh": {}}), &["bard", "sona"]).as_deref(), Some("sona"), "five for the third level");
+        assert_eq!(best(json!({"have": {"bard": 3}, "sh": {}}), &["bard"]), None, "the highest level");
     }
 
     /// Somebody with these goods who dives with this much air. The next step of all gear costs 200 gold and these parts.

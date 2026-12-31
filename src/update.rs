@@ -4,6 +4,7 @@
 //! the player does not notice it.
 
 use crate::bot;
+use crate::handover::{self, beside};
 use crate::home;
 use crate::start::Start;
 use serde::{Deserialize, Serialize};
@@ -12,13 +13,12 @@ use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_VIRUS_DELETED, ERROR_VIRUS_INFECTED};
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::Shell::{
     SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
@@ -34,9 +34,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(60 * 60); // GitHub answers 60 
 const LARGEST: u64 = 200 << 20; // No program of ours is larger, in bytes
 const AWAY: Duration = Duration::from_secs(5 * 60); // Nobody uses the computer when nothing was touched for this long
 const PATIENCE: Duration = Duration::from_secs(30); // For a program that only has to tell its version
-const TRIAL: Duration = Duration::from_secs(30); // A new version that runs for this long will not break at the start
 const REST: i64 = 3 * 24 * 60 * 60; // For a version that did not run here, in seconds. A false alarm may be corrected by then
-const CLOSING: Duration = Duration::from_secs(15); // For the window of this version. The new one waits twice as long
 
 /// A version that can be downloaded.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,11 +64,13 @@ impl Default for Stage {
     }
 }
 
-/// What the player asks for with a button.
+/// What the player asks for with a button, or the window by itself.
 #[derive(Debug, PartialEq)]
 pub enum Ask {
     Look,
     Load,
+    /// Another version lies in the place of this one, although it does not run here.
+    PutBack,
 }
 
 /// Where new versions come from. Tests use their own.
@@ -169,17 +169,24 @@ pub struct Moment {
     pub contest: bool,
 }
 
+/// Whether a game, a film or a presentation fills the screen.
+pub fn full_screen() -> bool {
+    let mut screen = 0;
+    // SAFETY: a plain Win32 call that fills in what it is given.
+    let known = unsafe { SHQueryUserNotificationState(&mut screen) == 0 };
+    known && [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&screen)
+}
+
 impl Moment {
     pub fn now(hidden: bool, contest: bool) -> Self {
-        let (mut input, mut screen) = (LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 }, 0);
+        let mut input = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         // SAFETY: plain Win32 calls that fill in what they are given.
-        let (known, time, screen_known) =
-            unsafe { (GetLastInputInfo(&mut input) != 0, GetTickCount(), SHQueryUserNotificationState(&mut screen) == 0) };
+        let (known, time) = unsafe { (GetLastInputInfo(&mut input) != 0, GetTickCount()) };
         Self {
             hidden,
             // Both times start again from 0 after 49 days.
             untouched: if known { Duration::from_millis(time.wrapping_sub(input.dwTime).into()) } else { Duration::ZERO },
-            full_screen: screen_known && [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&screen),
+            full_screen: full_screen(),
             contest,
         }
     }
@@ -213,24 +220,42 @@ impl Scout {
         // Without a limit for the whole download, which can take long.
         let agent = ureq::AgentBuilder::new().tls_connector(Arc::new(tls)).user_agent(&format!("farm-helper/{VERSION}"));
         let agent = agent.timeout_connect(Duration::from_secs(20)).timeout_read(Duration::from_secs(30)).build();
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        Ok(Self { source: Source { latest: LATEST.into(), releases: RELEASES.into() }, agent, exe, progress })
+        Ok(Self { source: Source { latest: LATEST.into(), releases: RELEASES.into() }, agent, exe: handover::place(), progress })
     }
 
-    fn run(self, asked: Receiver<Ask>) {
-        let mut wait = FIRST_LOOK;
+    fn run(self, first_look: Duration, asked: Receiver<Ask>) {
+        let (begun, mut settled) = (Instant::now(), false);
         loop {
-            let ask = match asked.recv_timeout(wait) {
+            let ask = match asked.recv_timeout(if settled { LOOK_EVERY } else { first_look.saturating_sub(begun.elapsed()) }) {
                 Ok(ask) => Some(ask),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
-            // The version before has ended by now.
-            let _ = std::fs::remove_file(&beside(&self.exe)[1]);
-            home::settle();
+            if ask == Some(Ask::PutBack) {
+                handover::come_back(&self.exe);
+                continue;
+            }
+            if begun.elapsed() >= first_look {
+                self.settle();
+                settled = true;
+            }
             self.step(ask);
-            wait = LOOK_EVERY;
         }
+    }
+
+    /// Clears up beside the program. This version has run for long enough, so the one before does not come back any more.
+    fn settle(&self) {
+        // Nobody else takes over as long as this is locked.
+        let progress = lock(&self.progress);
+        if progress.stage == Stage::TakenOver {
+            return; // The next version may not run here.
+        }
+        let [fresh, old] = beside(&self.exe);
+        let _ = std::fs::remove_file(old);
+        if !matches!(progress.stage, Stage::Ready(_)) {
+            let _ = std::fs::remove_file(fresh);
+        }
+        home::settle();
     }
 
     /// Returns false when this version is about to end, so nothing may change any more.
@@ -324,6 +349,8 @@ impl Scout {
             hash.update(&part[..size]);
             file.write_all(&part[..size]).map_err(unwritable)?;
         }
+        // Otherwise the computer may be switched off after the programs were swapped, but before all of the new one is on the disk.
+        file.sync_all().map_err(unwritable)?;
         let hash: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
         if hash == release.sha256 { Ok(()) } else { Err("文件不完整".into()) }
     }
@@ -363,71 +390,6 @@ fn check(program: &Path, version: &str) -> Result<(), String> {
     }
 }
 
-fn beside(exe: &Path) -> [PathBuf; 2] {
-    ["new.exe", "old.exe"].map(|ending| exe.with_extension(ending))
-}
-
-/// Puts the new program in the place of the running one, which Windows lets nobody overwrite, only rename.
-fn swap(exe: &Path) -> std::io::Result<()> {
-    let [fresh, old] = beside(exe);
-    std::fs::rename(exe, &old)?;
-    std::fs::rename(&fresh, exe).inspect_err(|_| {
-        let _ = std::fs::rename(&old, exe);
-    })
-}
-
-/// Puts the program back that ran before.
-fn swap_back(exe: &Path) -> std::io::Result<()> {
-    std::fs::rename(&beside(exe)[1], exe)
-}
-
-/// Swaps the programs and starts the new one.
-fn hand_over(exe: &Path, start: &Start) -> std::io::Result<Child> {
-    swap(exe)?;
-    Command::new(exe).args(start.args()).spawn().inspect_err(|_| {
-        let _ = swap_back(exe);
-    })
-}
-
-/// Whether a program still runs after this time, or has ended the way it should.
-fn runs(child: &mut Child, trial: Duration) -> bool {
-    let since = Instant::now();
-    while since.elapsed() < trial {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-            Err(_) => return true,
-        }
-    }
-    true
-}
-
-/// The version that took over from this one, and how it was started.
-static NEXT: Mutex<Option<(Child, String, Start)>> = Mutex::new(None);
-
-/// Ends this version even when its window hangs, because the new one waits for that.
-fn end_for_sure() {
-    std::thread::spawn(|| {
-        std::thread::sleep(CLOSING);
-        if NEXT.lock().is_ok_and(|next| next.is_some()) {
-            // SAFETY: ends this program at once, whatever its window waits for.
-            unsafe { TerminateProcess(GetCurrentProcess(), 0) };
-        }
-    });
-}
-
-/// Stays until it is certain that the new version runs. If it does not, this one comes back.
-pub fn see_off() {
-    let Some((mut child, version, start)) = NEXT.lock().ok().and_then(|mut next| next.take()) else { return };
-    if runs(&mut child, TRIAL) {
-        return;
-    }
-    let Ok(exe) = std::env::current_exe() else { return };
-    let [_, old] = beside(&exe);
-    let program = if swap_back(&exe).is_ok() { exe } else { old };
-    let _ = Command::new(program).args(Start { failed: Some(version), ..start }.args()).spawn();
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
@@ -452,9 +414,12 @@ impl Updates {
     pub fn start(start: &Start) -> Self {
         let progress = Arc::new(Mutex::new(Progress::read(home::file(SETTINGS), start)));
         let (ask, asked) = channel();
+        if std::env::current_exe().is_ok_and(|exe| exe != handover::place()) {
+            let _ = ask.send(Ask::PutBack);
+        }
         let shared = progress.clone();
         std::thread::spawn(move || match Scout::new(shared.clone()) {
-            Ok(scout) => scout.run(asked),
+            Ok(scout) => scout.run(FIRST_LOOK, asked),
             Err(error) => lock(&shared).stage = Stage::Failed(format!("没能检查更新：{error}")),
         });
         Self { progress, ask }
@@ -491,6 +456,12 @@ impl Updates {
         let _ = self.ask.send(Ask::Load);
     }
 
+    /// Whether a new version is here that takes over at the next good moment.
+    pub fn waits(&self) -> bool {
+        let progress = lock(&self.progress);
+        matches!(progress.stage, Stage::Ready(_)) && (progress.hurry || progress.auto)
+    }
+
     /// Whether a new version should take over now, so that no farm starts anything new.
     pub fn due(&self, moment: impl FnOnce() -> Moment) -> bool {
         let progress = lock(&self.progress);
@@ -503,26 +474,31 @@ impl Updates {
 
     /// Starts the new version in the place of this one. Returns whether this one has to end now.
     pub fn take_over(&self, start: Start) -> bool {
-        self.make_way(std::env::current_exe(), start)
+        self.make_way(&handover::place(), crate::PORT, start)
     }
 
-    fn make_way(&self, exe: std::io::Result<PathBuf>, start: Start) -> bool {
+    fn make_way(&self, exe: &Path, port: u16, start: Start) -> bool {
         let mut progress = lock(&self.progress);
         let Stage::Ready(release) = progress.stage.clone() else { return false };
-        let started = exe.and_then(|exe| hand_over(&exe, &start));
-        let error = match started.map(|child| (child, NEXT.lock())) {
-            Ok((child, Ok(mut next))) => {
-                *next = Some((child, release.version, start));
+        let old = &beside(exe)[1];
+        let _ = std::fs::remove_file(old);
+        let leftover = old.exists();
+        match handover::hand_over(exe, port, release.version.clone(), start) {
+            Ok(next) => {
+                next.takes_over();
                 progress.stage = Stage::TakenOver;
-                end_for_sure();
-                return true;
+                true
             }
-            Ok((_, Err(error))) => error.to_string(),
-            Err(error) => reason(&error),
-        };
-        progress.refuse(&release.version);
-        (progress.stage, progress.hurry) = (Stage::Failed(format!("没能换上 {}：{error}", release.version)), false);
-        false
+            Err(error) => {
+                progress.refuse(&release.version);
+                (progress.stage, progress.hurry) = (Stage::Failed(format!("没能换上 {}：{}", release.version, reason(&error))), false);
+                // An even older version that cannot be deleted must not take the place of this one.
+                if !leftover {
+                    let _ = self.ask.send(Ask::PutBack);
+                }
+                false
+            }
+        }
     }
 }
 
@@ -546,9 +522,10 @@ impl Release {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::handover::tests::{free_port, installed};
     use serde_json::json;
     use std::io::{BufRead, BufReader, Write};
-    use std::process::Command;
+    use std::os::windows::fs::OpenOptionsExt;
 
     /// Stands in for GitHub. It answers each address with a status and a body.
     fn github(answer: impl Fn(&str) -> (u16, Vec<u8>) + Send + 'static) -> Source {
@@ -575,16 +552,6 @@ mod tests {
     fn reply(tag: &str, program: &[u8]) -> Value {
         let file = |name: &str, bytes: &[u8]| json!({"name": name, "size": bytes.len(), "digest": format!("sha256:{}", sha256(bytes))});
         json!({"tag_name": tag, "assets": [file("Source.zip", b"something else"), file(PROGRAM, program)]})
-    }
-
-    /// An empty folder of its own for each test, with the program that runs now.
-    fn installed(test: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("farm-helper-update-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        let exe = folder.join("农场助手.exe");
-        std::fs::write(&exe, "the version before").unwrap();
-        exe
     }
 
     fn scout(source: Source, exe: &Path, progress: Progress) -> Scout {
@@ -732,12 +699,64 @@ mod tests {
         // It was downloaded and checked, and vanished while it waited for the right moment.
         let updates = Updates::at(Stage::Ready(Release::of("99.0.0")), true).0;
         lock(&updates.progress).file = exe.with_file_name(SETTINGS);
-        assert!(!updates.make_way(Ok(exe.clone()), Start::default()));
+        assert!(!updates.make_way(&exe, free_port(), Start::default()));
         assert_eq!(updates.stage(), Stage::Failed("没能换上 99.0.0：下载好的文件不见了，可能被杀毒软件删掉了".into()));
         assert!(exe.exists(), "this version stays usable");
         let (source, loads) = offer(b"no program");
         Scout { source, agent: ureq::Agent::new(), exe: exe.clone(), progress: updates.progress.clone() }.step(None);
         assert_eq!(loads.try_iter().count(), 0, "the same alarm would come every hour");
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_version_that_windows_refuses_does_not_stay_in_the_place_of_this_one() {
+        let exe = installed("put-back");
+        let [fresh, old] = beside(&exe);
+        std::fs::write(&fresh, "no program at all").unwrap();
+        let (updates, asked) = Updates::at(Stage::Ready(Release::of("99.0.0")), true);
+        lock(&updates.progress).file = exe.with_file_name(SETTINGS);
+        assert!(!updates.make_way(&exe, free_port(), Start::default()));
+        assert!(matches!(updates.stage(), Stage::Failed(why) if why.starts_with("没能换上 99.0.0：Windows")));
+        assert_eq!(asked.try_recv(), Ok(Ask::PutBack), "the window does not wait until that is possible");
+        // This time a virus scanner still reads the new version.
+        std::fs::rename(&exe, &old).unwrap();
+        std::fs::write(&exe, "no program at all").unwrap();
+        let held = File::options().read(true).share_mode(1).open(&exe).unwrap();
+        let scout = scout(github(|address| panic!("nobody asks for {address}")), &exe, Progress::default());
+        let (ask, asked) = channel();
+        let worker = std::thread::spawn(move || scout.run(FIRST_LOOK, asked));
+        ask.send(Ask::PutBack).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+        let since = Instant::now();
+        while old.exists() {
+            assert!(since.elapsed() < Duration::from_secs(20), "the shortcut leads to a version that does not run here");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the version before");
+        // Now it is in its place, and the next version may already wait beside it.
+        std::fs::write(&fresh, "the next version").unwrap();
+        ask.send(Ask::PutBack).unwrap();
+        drop(ask);
+        worker.join().unwrap();
+        assert!(fresh.exists());
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_version_from_long_ago_does_not_come_back() {
+        let exe = installed("long-ago");
+        let [fresh, old] = beside(&exe);
+        std::fs::write(&fresh, "the new version").unwrap();
+        std::fs::write(&old, "a version from long ago").unwrap();
+        let held = File::options().read(true).share_mode(1).open(&old).unwrap();
+        let (updates, asked) = Updates::at(Stage::Ready(Release::of("99.0.0")), true);
+        lock(&updates.progress).file = exe.with_file_name(SETTINGS);
+        assert!(!updates.make_way(&exe, free_port(), Start::default()), "there would be no way back to this version");
+        assert!(matches!(updates.stage(), Stage::Failed(_)));
+        assert!(asked.try_recv().is_err(), "otherwise it takes the place of this version as soon as it can");
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the version before");
+        drop(held);
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 
@@ -814,30 +833,53 @@ mod tests {
     }
 
     #[test]
-    fn the_new_program_takes_the_place_of_the_running_one() {
-        let exe = installed("swap");
+    fn the_version_before_stays_until_this_one_has_run_for_a_while() {
+        let exe = installed("settle");
         let [fresh, old] = beside(&exe);
-        let text = |file: &Path| std::fs::read_to_string(file).ok();
-        assert!(swap(&exe).is_err(), "nothing was downloaded");
-        assert_eq!(text(&exe).as_deref(), Some("the version before"), "it stays usable");
-        std::fs::write(&fresh, "the new version").unwrap();
-        std::fs::write(&old, "left behind by an update long ago").unwrap();
-        swap(&exe).unwrap();
-        assert_eq!([text(&exe), text(&fresh), text(&old)], [Some("the new version".into()), None, Some("the version before".into())]);
-        swap_back(&exe).unwrap();
-        assert_eq!([text(&exe), text(&fresh), text(&old)], [Some("the version before".into()), None, None]);
+        let begin = |first_look: Duration, stage: Stage| {
+            std::fs::write(&old, "the version before that").unwrap();
+            std::fs::write(&fresh, "another version").unwrap();
+            let scout = scout(github(|_| (404, b"{}".into())), &exe, Progress { stage, ..Default::default() });
+            let (ask, asked) = channel();
+            (ask, scout.progress.clone(), std::thread::spawn(move || scout.run(first_look, asked)))
+        };
+        let until = |is: &dyn Fn() -> bool| {
+            let since = Instant::now();
+            while !is() {
+                assert!(since.elapsed() < Duration::from_secs(20));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let (ask, progress, worker) = begin(Duration::from_secs(2), Stage::default());
+        ask.send(Ask::Look).unwrap();
+        until(&|| matches!(lock(&progress).stage, Stage::Latest(Some(_))));
+        assert!(old.exists(), "the player asks early, but this version may still break");
+        until(&|| !old.exists() && !fresh.exists());
+        drop(ask);
+        worker.join().unwrap();
+        // Another program reads it at that time, so it goes later.
+        let (ask, _, worker) = begin(Duration::from_secs(1), Stage::default());
+        let held = File::options().read(true).share_mode(1).open(&old).unwrap();
+        until(&|| !fresh.exists());
+        assert!(old.exists());
+        drop(held);
+        ask.send(Ask::Look).unwrap();
+        until(&|| !old.exists());
+        drop(ask);
+        worker.join().unwrap();
+        // A download that waits for the right moment is no leftover.
+        let (ask, _, worker) = begin(Duration::ZERO, Stage::Ready(Release::of("99.0.0")));
+        until(&|| !old.exists());
+        drop(ask);
+        worker.join().unwrap();
+        assert!(fresh.exists());
+        // This version has just made way for the next one, and comes back when that does not run here.
+        let (ask, _, worker) = begin(Duration::ZERO, Stage::TakenOver);
+        ask.send(Ask::Look).unwrap();
+        drop(ask);
+        worker.join().unwrap();
+        assert!(old.exists());
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn notices_when_a_new_version_does_not_run() {
-        let start = |command: &str| Command::new("cmd").args(["/c", command]).stdout(std::process::Stdio::null()).spawn().unwrap();
-        let long = Duration::from_secs(60);
-        assert!(!runs(&mut start("exit 101"), long), "it broke at the start");
-        assert!(runs(&mut start("exit 0"), long), "the player closed it at once");
-        let mut busy = start("ping -n 30 127.0.0.1");
-        assert!(runs(&mut busy, Duration::from_millis(300)));
-        busy.kill().unwrap();
     }
 
     #[test]
@@ -847,6 +889,7 @@ mod tests {
         let due = |auto: bool, hurry: bool, hidden: bool, stage: &Stage| {
             let (updates, _) = Updates::at(stage.clone(), auto);
             lock(&updates.progress).hurry = hurry;
+            assert_eq!(updates.waits(), matches!(stage, Stage::Ready(_)) && (auto || hurry));
             updates.due(|| moment(hidden))
         };
         let ready = Stage::Ready(release.clone());
