@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 pub const GAP: f64 = 0.75;
 
 const CORGI: f64 = 0.02; // Each level of this pet adds so much to a harvest
+const DRAGON: f64 = 0.02; // And each of this one to the chance that an animal gives twice as much
+const LUCKY: f64 = 0.05; // The same for an animal of this nature
+const PROUD: f64 = 1.3; // What a proud one gives when it is as fond as can be
 pub const DAY: f64 = 24.0 * 60.0; // Minutes
 pub const ANIMAL_DAYS: f64 = 10.0; // What an animal lives at least
 /// Crops count as equally good when they earn at most this part less than the best one.
@@ -42,6 +45,11 @@ pub struct Worth<'a> {
     me: &'a Value,
     catalog: &'a Value,
     config: &'a Config,
+    /// How long crops and machines take, compared with what the game lists. In some weeks they are quicker.
+    growth: f64,
+    pace: f64,
+    /// The chance that an animal gives twice as much.
+    luck: f64,
     /// Gold a minute of a plot, a machine and a pen when no order needs them.
     pub plot: f64,
     pub machine: f64,
@@ -59,9 +67,29 @@ fn part(value: &Value) -> f64 {
     value.as_f64().unwrap_or(0.0)
 }
 
+/// What the event of this week adds, if it is this one. The game tells it only in words, with a percent sign.
+fn week(me: &Value, catalog: &Value, id: &str) -> f64 {
+    let event = with_id(&catalog["events"], id).filter(|_| me["event"]["id"] == id);
+    let words = event.and_then(|event| text(&event["bonus"]).split_once('%')).map_or("", |(before, _)| before);
+    let digits = words.rsplit(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+    digits.parse().map_or(0.0, |percent: f64| percent / 100.0)
+}
+
+/// The machines show themselves how fast they are: by the newest work that no gold made quicker.
+fn pace(me: &Value, catalog: &Value) -> f64 {
+    let works = list(&me["workshop"]["slots"]).filter(|slot| !is_true(&slot["rush"])).filter_map(|slot| {
+        let (start, end) = (slot["at"].as_f64()?, slot["ready_at"].as_f64()?);
+        let listed = part(&with_id(&catalog["recipes"], text(&slot["recipe"]))?["minutes"]) * 60.0;
+        (listed > 0.0 && end > start).then(|| (start, (end - start) / listed))
+    });
+    works.max_by(|a, b| a.0.total_cmp(&b.0)).map_or(1.0, |(_, pace)| pace)
+}
+
 impl<'a> Worth<'a> {
     pub fn new(me: &'a Value, catalog: &'a Value, config: &'a Config) -> Self {
-        let mut worth = Worth { me, catalog, config, plot: 0.0, machine: 0.0, pen: 0.0, made: None };
+        let (growth, pace) = (1.0 - week(me, catalog, "harvest"), pace(me, catalog));
+        let mut worth = Worth { me, catalog, config, growth, pace, luck: 0.0, plot: 0.0, machine: 0.0, pen: 0.0, made: None };
+        worth.luck = week(me, catalog, "ranch") + worth.pet("dragon") * DRAGON;
         worth.plot = worth.filler().map_or(0.0, |crop| worth.crop(crop)).max(0.0);
         let made = worth.open().filter(|recipe| worth.at_any_time(recipe)).map(|recipe| (worth.rate(recipe, worth.price(text(&recipe["id"])), true), recipe));
         if let Some((rate, recipe)) = made.max_by(|a, b| a.0.total_cmp(&b.0)).filter(|(rate, _)| *rate > 0.0) {
@@ -102,10 +130,15 @@ impl<'a> Worth<'a> {
         list(&self.catalog["recipes"]).filter(move |r| number(&r["level"]) <= level)
     }
 
+    /// The level of a pet that comes along when it helps.
+    fn pet(&self, id: &str) -> f64 {
+        let comes = self.config.pets || self.me["pet"] == id;
+        with_id(&self.me["pets"], id).filter(|_| comes).map_or(0.0, |pet| part(&pet["level"]))
+    }
+
     /// How many are harvested for each one that stands on a plot.
     pub fn harvest(&self) -> f64 {
-        let corgi = if self.config.pets || self.me["pet"] == "corgi" { with_id(&self.me["pets"], "corgi") } else { None };
-        1.0 + self.bonus("harvest") + corgi.map_or(0.0, |pet| part(&pet["level"]) * CORGI)
+        1.0 + self.bonus("harvest") + self.pet("corgi") * CORGI
     }
 
     fn goods(&self, crop: &Value) -> f64 {
@@ -116,8 +149,13 @@ impl<'a> Worth<'a> {
     fn growing(&self, crop: &Value, soil: f64) -> (f64, f64) {
         let watered = self.config.water || is_true(&self.me["sprinkler"]);
         let water = if watered { self.catalog["water_cut"].as_f64().unwrap_or(0.2) } else { 0.0 };
-        let minutes = part(&crop["minutes"]) * (1.0 - water) * (1.0 - soil);
+        let minutes = part(&crop["minutes"]) * (1.0 - water) * (1.0 - soil) * self.growth;
         (minutes, (minutes * part(&self.catalog["fertilizer_cut"])).min(part(&self.catalog["fert_save_max"])))
+    }
+
+    /// Minutes that a machine works on a piece.
+    pub fn minutes(&self, recipe: &Value) -> f64 {
+        part(&recipe["minutes"]) * self.pace
     }
 
     fn bag(&self) -> f64 {
@@ -183,7 +221,7 @@ impl<'a> Worth<'a> {
     /// Gold for the parts of one piece, and minutes of machines. What is there could be sold instead, and what is missing has
     /// to be grown or made first. From scratch, everything has to be.
     fn effort(&self, recipe: &Value, from_scratch: bool) -> (f64, f64) {
-        let (mut gold, mut minutes) = (0.0, part(&recipe["minutes"]) + GAP);
+        let (mut gold, mut minutes) = (0.0, self.minutes(recipe) + GAP);
         for (item, count) in needs(&recipe["needs"]) {
             let there = if from_scratch { 0 } else { count.min(self.there(item)) };
             let (cost, time) = if let Some(crop) = self.unlocked().find(|c| c["id"] == item.as_str()) {
@@ -237,7 +275,7 @@ impl<'a> Worth<'a> {
         let (gold, minutes) = self.effort(recipe, false);
         let goals = self.open().filter(|r| number(&r["needs"][item]) > 0);
         let steps = goals.map(|goal| {
-            let (each, time) = (number(&goal["needs"][item]), part(&goal["minutes"]) + GAP);
+            let (each, time) = (number(&goal["needs"][item]), self.minutes(goal) + GAP);
             let others = || needs(&goal["needs"]).filter(move |(other, _)| *other != item);
             let left = self.price(text(&goal["id"])) - others().map(|(other, n)| n as f64 * self.price(other)).sum::<f64>();
             Step {
@@ -258,13 +296,12 @@ impl<'a> Worth<'a> {
             let parts: f64 = needs(&r["needs"]).filter(|(part, _)| *part != but).map(|(part, n)| n as f64 * self.usual(part)).sum();
             self.usual(text(&r["id"])) - parts
         };
-        let minutes = |r: &Value| part(&r["minutes"]);
-        let open = |r: &&Value| number(&r["level"]) <= number(&self.me["level"]) && minutes(r) > 0.0;
+        let open = |r: &&Value| number(&r["level"]) <= number(&self.me["level"]) && self.minutes(r) > 0.0;
         let recipes = || list(&self.catalog["recipes"]).filter(open);
-        let bread = recipes().find(|r| r["id"] == BREAD).map_or(0.0, |r| gain(r, "") / minutes(r));
+        let bread = recipes().find(|r| r["id"] == BREAD).map_or(0.0, |r| gain(r, "") / self.minutes(r));
         let made = recipes().filter(|r| self.config.make_goods && number(&r["needs"][product]) > 0);
         let made = made.filter(|r| self.can_make(r, &own));
-        let made = made.map(|r| ((gain(r, product) - bread * minutes(r)) / number(&r["needs"][product]) as f64, Some(r)));
+        let made = made.map(|r| ((gain(r, product) - bread * self.minutes(r)) / number(&r["needs"][product]) as f64, Some(r)));
         made.fold((self.usual(product), None), |best, next| if next.0 > best.0 { next } else { best })
     }
 
@@ -275,7 +312,10 @@ impl<'a> Worth<'a> {
     /// How many goods one harvest of an animal brings on average.
     fn given(&self, animal: &Value, info: &Value, love: f64) -> f64 {
         let star = self.catalog["ranch"]["star_yield"][animal["star"].as_i64().unwrap_or(1).to_string()].as_f64().unwrap_or(1.0);
-        part(&info["count"]) * star * nature(animal, info).0 + part(&self.catalog["love"]["extra"]) * love
+        let proud = if animal["trait"] == "proud" && love >= 1.0 { PROUD } else { 1.0 };
+        let lucky = if animal["trait"] == "lucky" { LUCKY } else { 0.0 };
+        let once = part(&info["count"]) * star * nature(animal, info).0 * proud + part(&self.catalog["love"]["extra"]) * love;
+        once * (1.0 + self.luck + lucky)
     }
 
     /// The same with the love that it has now. Every harvest brings at least one.
@@ -442,6 +482,39 @@ mod tests {
     }
 
     #[test]
+    fn crops_grow_faster_in_the_week_of_the_harvest() {
+        let (mut catalog, mut me, on) = (catalog(), me(), config(|_| ()));
+        catalog["events"] = json!([{"id": "harvest", "bonus": "本周作物生长时间 -10%"}, {"id": "craft", "bonus": "本周加工时间 -20%"}]);
+        let wheat = |me: &Value| Worth::new(me, &catalog, &on).round(crop(&catalog, "wheat")).minutes;
+        close(wheat(&me), 10.0 * 0.8 * 0.8395 + 0.75);
+        me["event"] = json!({"id": "craft"});
+        close(wheat(&me), 10.0 * 0.8 * 0.8395 + 0.75);
+        me["event"] = json!({"id": "harvest"});
+        close(wheat(&me), 10.0 * 0.8 * 0.8395 * 0.9 + 0.75);
+        // A real plot with water and fertilizer took 853.6 minutes that week for a crop of 30 hours.
+        let (minutes, saved) = Worth::new(&me, &catalog, &on).growing(&json!({"minutes": 1800}), 0.2025);
+        assert_eq!(((minutes - saved) * 10.0).round(), 8536.0);
+    }
+
+    #[test]
+    fn the_machines_themselves_show_how_fast_they_are() {
+        let (catalog, mut me, on) = (catalog(), me(), config(|_| ()));
+        let mut bread = |slots: Value| {
+            me["workshop"] = json!({"slots": slots});
+            let worth = Worth::new(&me, &catalog, &on);
+            (worth.minutes(&catalog["recipes"][0]), worth.recipe(&catalog["recipes"][0]))
+        };
+        let work = |at: i64, seconds: i64, rush: bool| json!({"recipe": "bread", "at": at, "ready_at": at + seconds, "rush": rush});
+        let usual = bread(json!([null]));
+        close(usual.0, 20.0);
+        let quick = bread(json!([work(5000, 960, false), work(1000, 1200, false), null]));
+        close(quick.0, 16.0); // One week in five they need a fifth less time
+        close(quick.1 / usual.1, 20.75 / 16.75);
+        close(bread(json!([work(5000, 960, false), work(9000, 1200, false)])).0, 20.0); // That week is over
+        close(bread(json!([work(5000, 960, false), work(9000, 60, true)])).0, 16.0); // Gold made the last one quicker
+    }
+
+    #[test]
     fn plants_the_crop_that_earns_most_unless_the_player_chose_one() {
         let (catalog, mut me) = (catalog(), me());
         let (auto, melon, locked) = (config(|c| c.crop = AUTO_CROP.into()), config(|c| c.crop = "melon".into()), config(|c| c.crop = "rose".into()));
@@ -603,6 +676,21 @@ mod tests {
         close(worth.animal_bought(&catalog["animals"][0]), 15.8 / (120.0 * 0.8593 / 1.025 + 0.75) - 27.0 / 14_400.0);
         let bare = config(|_| ());
         close(Worth::new(&me, &catalog, &bare).animal_for_life(&json!({"kind": "worm"})), 11.0 / (120.0 * 0.8593 / 1.025 + 0.75));
+    }
+
+    #[test]
+    fn luck_and_a_proud_animal_add_to_a_harvest() {
+        let (mut catalog, mut me, on) = (catalog(), me(), config(|_| ()));
+        catalog["events"] = json!([{"id": "ranch", "bonus": "本周动物双倍产出概率 +5%"}]);
+        let given = |me: &Value, nature: &str, love: i64| Worth::new(me, &catalog, &on).harvest_of(&json!({"animal": "sheep", "trait": nature, "love": love}));
+        close(given(&me, "clingy", 100), 1.5);
+        close(given(&me, "proud", 99), 1.495); // It gives more only when it is as fond as can be
+        close(given(&me, "proud", 100), 1.8);
+        close(given(&me, "lucky", 100), 1.5 * 1.05);
+        me["event"] = json!({"id": "ranch"});
+        close(given(&me, "lucky", 100), 1.5 * 1.1);
+        me["pets"] = json!([{"id": "dragon", "level": 3}]);
+        close(given(&me, "clingy", 100), 1.5 * 1.11);
     }
 
     #[test]

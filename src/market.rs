@@ -2,7 +2,7 @@
 
 use crate::bot::{Config, UPGRADE_RESERVE};
 use crate::dive;
-use crate::eta::{self, Served, Time};
+use crate::eta::{self, Served};
 use crate::menu::{act, is_true, item_info, list, needs, number, text, Request};
 use crate::plan::{
     diving_gear, hoarded, making, may_sell, needed, pick_parts, recipe, reserved, stock_of, Chance, Outlook, BREAD, QUICK_DAYS, SELL_VALUE,
@@ -20,6 +20,7 @@ const MAX_WANT: i64 = 200; // The game allows no more in one request
 const PICK_GAIN: f64 = 1.1; // Gold that the next pick adds for each energy, from a simulation of the upper floors
 const ORE_WAIT: f64 = 24.0 * 3600.0; // Bars whose ore is still in the mine are taken to need this long
 const FEE: f64 = 0.05; // The game's share of what other players pay
+const AS_GOOD: f64 = 0.9; // A player who pays this much of the ship's price gets the goods, because nobody knows what ships take
 const SELL_TO: &str = "/want_sell";
 const STALL_PRICE: f64 = 1.5;
 const STALL_MIN_BASE: i64 = 10; // Cheaper goods are not worth a place on the stall
@@ -131,7 +132,7 @@ pub fn trade<'a>(game: &'a Value, catalog: &'a Value, config: &Config, outlook: 
         Goal { items: &g["next"]["needs"], pays, order: None, value: 0, price: number(&g["next"]["price"]) }
     });
     let day = game["day_end"].as_f64().unwrap_or(f64::INFINITY) - game["now"].as_f64().unwrap_or(0.0);
-    let today = |s: &Served| !s.tomorrow && (s.time == Time::Now || matches!(s.time, Time::In(seconds) if seconds < day));
+    let today = |s: &Served| !s.tomorrow && s.time.is_today(day);
     // Whether the game would take one more order today, after all those that the farm can make.
     let made = outlook.served.iter().filter(|s| s.order.0 == "deliver" && today(s) && !swapped(s.order.1));
     let taken: f64 = made.map(|s| s.share).sum();
@@ -252,10 +253,14 @@ pub fn trade<'a>(game: &'a Value, catalog: &'a Value, config: &Config, outlook: 
     trade
 }
 
+fn fee(catalog: &Value) -> f64 {
+    catalog["stall"]["fee"].as_f64().unwrap_or(FEE)
+}
+
 /// The gold for this many pieces of what another player asks for, without the fee.
 pub fn received(catalog: &Value, want: &Value, count: i64) -> i64 {
     let total = number(&want["price"]) * count;
-    total - (total as f64 * catalog["stall"]["fee"].as_f64().unwrap_or(FEE)).round() as i64
+    total - (total as f64 * fee(catalog)).round() as i64
 }
 
 /// Sells this many pieces to a player who asks for them.
@@ -273,10 +278,14 @@ fn wanted<'a>(game: &'a Value, catalog: &Value, config: &Config) -> Vec<&'a Valu
     wants
 }
 
-/// How many of an item other players cannot have: what the farm uses up itself, and the dear goods that wait for orders.
-/// The mine's bread for tomorrow does not count, because a machine bakes it tomorrow.
-fn own_use(me: &Value, catalog: &Value, config: &Config, item: &str) -> i64 {
-    needed(me, catalog, config, item, true).max(hoarded(me, catalog, item))
+/// How many pieces another player who asks for them cannot have: what the farm uses up itself, the dear goods that wait for
+/// orders, and the crate for the next ship unless the player pays nearly as much. The mine's bread for tomorrow does not
+/// count, because a machine bakes it tomorrow.
+fn own_use(worth: &Worth, me: &Value, catalog: &Value, config: &Config, outlook: &Outlook, want: &Value) -> i64 {
+    let item = text(&want["item"]);
+    let paid = number(&want["price"]) as f64 * (1.0 - fee(catalog));
+    let load = if paid < AS_GOOD * eta::SHIP_PAYS * worth.usual(item) { outlook.for_ship(item) } else { 0 };
+    needed(me, catalog, config, item, true).max(hoarded(me, catalog, item)).max(load)
 }
 
 /// Gold a minute of a machine that works for somebody who asks for goods, if they pay more than the shop. Without any
@@ -297,7 +306,7 @@ pub fn asked<'a>(game: &'a Value, catalog: &Value, config: &Config, outlook: &Ou
         let Some(rate) = made_for(&worth, me, catalog, want) else { continue };
         let spare: &mut i64 = spare.entry(item).or_insert_with(|| {
             let there = (stock_of(&outlook.stock, item) + making(me, item) - stock_of(&keep, item)).max(0);
-            let rest = there - own_use(me, catalog, config, item);
+            let rest = there - own_use(&worth, me, catalog, config, outlook, want);
             if item == BREAD { rest.max(0) } else { rest }
         });
         let sale = todo.iter().find(|r| r.route == SELL_TO && r.body["pid"] == want["pid"] && r.body["slot"] == want["slot"]);
@@ -318,7 +327,7 @@ pub fn sales<'a>(game: &'a Value, catalog: &Value, config: &Config, outlook: &mu
     let (worth, keep) = (Worth::new(me, catalog, config), reserved(me, catalog, outlook));
     for want in wanted(game, catalog, config) {
         let item = text(&want["item"]);
-        let spare = stock_of(&outlook.stock, item) - stock_of(&keep, item) - own_use(me, catalog, config, item);
+        let spare = stock_of(&outlook.stock, item) - stock_of(&keep, item) - own_use(&worth, me, catalog, config, outlook, want);
         let count = spare.min(number(&want["n"])).max(0);
         let (gold, own) = (received(catalog, want, count), worth.price(item).max(worth.product(item).0) * count as f64);
         if gold >= SELL_VALUE && gold as f64 >= own {
@@ -473,20 +482,21 @@ mod tests {
 
     #[test]
     fn buys_for_tomorrow_only_what_the_farm_cannot_make_by_then() {
-        // The game takes no more orders today, and the second wool comes in eleven hours.
-        let sent_with = |hours: i64, offers: Vec<Value>, wants: Value| {
+        // The game takes no more orders today, and the second wool comes in ten hours.
+        let sent_with = |hours: f64, offers: Vec<Value>, wants: Value| {
             let mut game = farm(50_000, json!({"wool": 2}), 300, offers);
-            (game["me"]["day_value_left"], game["me"]["wants"], game["day_end"]) = (json!(0), wants, json!(hours * HOUR));
+            (game["me"]["day_value_left"], game["me"]["wants"], game["day_end"]) = (json!(0), wants, json!(hours * HOUR as f64));
             sent(&game, market)
         };
         let (offers, free) = (vec![offer("a", "wool", 2, 72)], json!([null]));
-        assert_eq!(sent_with(8, offers.clone(), free.clone()), ["/buy {pid:a,slot:3}"]);
-        assert!(sent_with(12, offers.clone(), free.clone()).is_empty(), "the farm has it in time");
-        assert!(sent_with(10, offers, free.clone()).is_empty(), "one hour later is no reason to pay for it");
-        assert_eq!(sent_with(8, vec![], free), ["/act {action:want_post,count:2,item:wool,price:58}"]);
+        assert_eq!(sent_with(8.0, offers.clone(), free.clone()), ["/buy {pid:a,slot:3}"]);
+        assert!(sent_with(12.0, offers.clone(), free.clone()).is_empty(), "the farm has it in time");
+        assert!(sent_with(10.0, offers.clone(), free.clone()).is_empty(), "a minute later is no reason to pay for it");
+        assert!(sent_with(10.1, offers, free.clone()).is_empty(), "complete some minutes before the day ends, it is for tomorrow as well");
+        assert_eq!(sent_with(8.0, vec![], free), ["/act {action:want_post,count:2,item:wool,price:58}"]);
         let asked = json!([{"item": "wool", "n": 2, "price": 58, "got": 0}]);
-        assert!(sent_with(8, vec![], asked.clone()).is_empty(), "it has asked already");
-        assert_eq!(sent_with(12, vec![], asked), ["/act {action:want_cancel,slot:0}"]);
+        assert!(sent_with(8.0, vec![], asked.clone()).is_empty(), "it has asked already");
+        assert_eq!(sent_with(12.0, vec![], asked), ["/act {action:want_cancel,slot:0}"]);
     }
 
     #[test]
@@ -498,7 +508,7 @@ mod tests {
             change(&mut game);
             sent(&game, market)
         };
-        // The game takes no more orders today, and the wool comes in five and in eleven hours.
+        // The game takes no more orders today, and the wool comes in five and in ten hours.
         let tomorrow = |game: &mut Value| (game["me"]["day_value_left"], game["day_end"]) = (json!(0), json!(8 * HOUR));
         assert!(sent_with(json!([order(0, "wool", 1)]), tomorrow).is_empty());
         assert_eq!(sent_with(json!([order(0, "wool", 1), order(1, "wool", 1)]), tomorrow), ["/act {action:want_post,count:1,item:wool,price:58}"]);
@@ -685,6 +695,19 @@ mod tests {
         assert!(sold(json!({"sweater": 2}), "sweater", 374).is_empty(), "an order pays more than twice the usual price");
         assert_eq!(sold(json!({"sweater": 3}), "sweater", 374), ["/want_sell {count:1,pid:a,slot:1}"]);
         assert_eq!(sold(json!({"wool": 3}), "wool", 72), ["/want_sell {count:3,pid:a,slot:1}"], "there is more in a few hours");
+    }
+
+    #[test]
+    fn keeps_a_crate_for_the_next_ship_unless_others_pay_as_much() {
+        let mut catalog = catalog();
+        catalog["ship"] = json!({"level": 4});
+        let sold = |price: i64, deliver_orders: bool| {
+            let config = Config { crop: "wheat".into(), sell_wanted: true, deliver_orders, ..Default::default() };
+            let todo = automatic(&asked(json!({"wool": 3}), vec![want("a", "wool", 9, price)]), &catalog, &config);
+            todo.iter().filter_map(|r| r.body["count"].as_i64()).sum::<i64>()
+        };
+        // A ship pays 54 for the wool that is usually worth 36, and a crate takes two at this level.
+        assert_eq!([sold(51, false), sold(51, true), sold(52, true)], [3, 1, 3], "nine tenths of that are as good, because nobody knows what the ship takes");
     }
 
     #[test]

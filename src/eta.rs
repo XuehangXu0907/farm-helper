@@ -5,7 +5,7 @@ use crate::menu::{is_true, list, needs, number, text};
 use crate::plan::{BREAD, OWN_CROP_PLOTS};
 use crate::worth::{self, Worth};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const GAP: f64 = worth::GAP * 60.0;
 /// The gold that an order has to add for each point of the daily limit that it takes. The limit is full after five or six
@@ -19,6 +19,11 @@ const SPARE: f64 = 0.1;
 const WAIT_WORTH: f64 = 1.3;
 /// So many seconds before the day ends, nothing waits any more for an order that is not complete.
 const DAY_MARGIN: f64 = 600.0;
+/// What ships pay, compared with the usual price. All 30 crates looked at so far paid exactly that.
+pub const SHIP_PAYS: f64 = 1.5;
+/// A crate takes at most so many pieces, and goods for up to this many times the square of the level in gold.
+const CRATE_PIECES: i64 = 40;
+const CRATE_VALUE: f64 = 1.4;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Time {
@@ -29,6 +34,17 @@ pub enum Time {
     Luck,
     /// This farm cannot produce the item with this id.
     Never(String),
+}
+
+impl Time {
+    /// Whether that is early enough for a day that ends in so many seconds.
+    pub fn is_today(&self, day: f64) -> bool {
+        match self {
+            Time::Now => true,
+            Time::In(seconds) => *seconds < day - DAY_MARGIN,
+            Time::Luck | Time::Never(_) => false,
+        }
+    }
 }
 
 /// The action that hands the goods over, and the slot or crate.
@@ -202,7 +218,7 @@ impl<'a> Farm<'a> {
         let now = self.now;
         let parts = needs(&recipe["needs"]).map(|(part, each)| self.obtain(part, each)).fold(now, f64::max);
         let free = earliest(&mut self.machines)?;
-        *free = free.max(parts) + recipe["minutes"].as_f64()? * 60.0 + GAP;
+        *free = free.max(parts) + self.worth.minutes(recipe) * 60.0 + GAP;
         Some((*free, 1))
     }
 
@@ -259,7 +275,7 @@ impl<'a> Farm<'a> {
             for (part, each) in needs(&recipe["needs"]) {
                 self.take(part, each * missing, left, taken);
             }
-            let minutes = missing as f64 * (recipe["minutes"].as_f64().unwrap_or(0.0) + worth::GAP);
+            let minutes = missing as f64 * (self.worth.minutes(recipe) + worth::GAP);
             taken.places[1] += minutes * self.worth.machine;
             taken.minutes[1] += minutes;
         } else {
@@ -310,7 +326,6 @@ impl<'a> Farm<'a> {
             });
             let best = tried.min_by(|(_, _, _, a), (_, _, _, b)| b.0.total_cmp(&a.0).then(b.1.total_cmp(&a.1)));
             let Some((i, after, time, _)) = best else { break };
-            *self = after;
             let (gain, _, rates, Job { order, gold, share, deadline, .. }) = open.remove(i);
             let late = deadline.is_some_and(|end| match time {
                 Time::Now => false,
@@ -321,6 +336,11 @@ impl<'a> Farm<'a> {
             // What is complete already only has to bring more than the shop.
             let enough = (share * SHARE_WORTH).max(gold * SPARE);
             let worthwhile = !late && (gain >= enough || time == Time::Now && gain > 0.0);
+            // The farm makes nothing for a crate that misses the ship, nor for a daily order that does not pay.
+            let left_out = late || order.0 == "deliver_daily" && !worthwhile && time != Time::Now;
+            if !left_out {
+                *self = after;
+            }
             served.push(Served { order, time, gain, rates, share, late, worthwhile, tomorrow: false, last: false });
         }
         served
@@ -405,19 +425,33 @@ fn share_day(mut orders: Vec<&mut Served>, mut left: f64) {
     }
 }
 
+/// A crate that the next ship may ask for.
+pub struct Load {
+    pub count: i64,
+    /// Whether it is worth filling ahead. The last crate of anything else only stays when it is there.
+    pub pays: bool,
+}
+
 /// Every open order and crate, in the order in which the farm serves them. Orders come before the ship, and those for
 /// tomorrow after those for today.
 pub fn serve(game: &Value, catalog: &Value, config: &Config) -> Vec<Served> {
-    let (mut farm, me) = (Farm::new(game, catalog, config), &game["me"]);
+    all_served(Farm::new(game, catalog, config), game, config)
+}
+
+/// The same together with the crates for the next ship.
+pub fn serve_and_load(game: &Value, catalog: &Value, config: &Config) -> (Vec<Served>, BTreeMap<String, Load>) {
+    let farm = Farm::new(game, catalog, config);
+    let ships = loads(farm.clone(), config);
+    (all_served(farm, game, config), ships)
+}
+
+fn all_served<'a>(mut farm: Farm<'a>, game: &'a Value, config: &Config) -> Vec<Served> {
+    let me = &game["me"];
     let mut served = farm.serve(orders(me));
     // Only what is complete before the day ends takes something of today's limit, and what is swapped takes nothing.
     let day = game["day_end"].as_f64().map_or(f64::INFINITY, |end| end - farm.now);
-    let today = |order: &&mut Served| match order.time {
-        _ if order.order.0 != "deliver" || !order.worthwhile && config.skip_orders => false,
-        Time::Now => true,
-        Time::In(seconds) => seconds < day - DAY_MARGIN,
-        Time::Luck | Time::Never(_) => false,
-    };
+    let counts = |order: &Served| order.order.0 == "deliver" && (order.worthwhile || !config.skip_orders);
+    let today = |order: &&mut Served| counts(order) && order.time.is_today(day);
     share_day(served.iter_mut().filter(today).collect(), me["day_value_left"].as_f64().unwrap_or(f64::INFINITY));
     for order in served.iter_mut().filter(|s| s.order.0 == "deliver" && (s.tomorrow || used_up(me))) {
         order.worthwhile &= order.gain >= order.share * wait_worth(me);
@@ -435,6 +469,31 @@ pub fn serve(game: &Value, catalog: &Value, config: &Config) -> Vec<Served> {
     }
     served.append(&mut crates);
     served
+}
+
+/// Everything that the next ship may ask for, if the app loads it. Nobody knows what that will be, and the ship does not stay
+/// long enough to make a whole crate then. What the own animals give always waits for it, and what the plots and machines make
+/// when the ship pays clearly more than they earn otherwise.
+fn loads(mut farm: Farm, config: &Config) -> BTreeMap<String, Load> {
+    let first = farm.catalog["ship"]["level"].as_i64();
+    if !config.deliver_orders || first.is_none_or(|first| farm.level < first) {
+        return BTreeMap::new();
+    }
+    farm.supply.clear(); // What is there could be sold as well, so everything counts as made anew
+    let most = CRATE_VALUE * (farm.level * farm.level) as f64;
+    let own: BTreeSet<&str> = farm.pens.iter().map(|pen| pen.product).collect();
+    let load = |item| {
+        let usual = farm.worth.usual(item);
+        let count = if usual > 0.0 { ((most / usual) as i64).min(CRATE_PIECES) } else { 0 };
+        if count < 1 || farm.problem(item, count).is_some() {
+            return None;
+        }
+        let (Taken { goods, places, .. }, pay) = (farm.taken(&[(item, count)]), SHIP_PAYS * usual * count as f64);
+        let pays = own.contains(item) || pay - goods - places.iter().sum::<f64>() >= pay * SPARE;
+        Some((item.to_owned(), Load { count, pays }))
+    };
+    let made = list(&farm.catalog["crops"]).chain(list(&farm.catalog["recipes"])).map(|entry| text(&entry["id"]));
+    made.chain(own.iter().copied()).filter_map(load).collect()
 }
 
 /// How many seconds these goods take when nothing else needs them first, and the gold given up for them.
@@ -721,6 +780,58 @@ mod tests {
         assert_eq!(lost(ship(10, 17, 900.0)), [("ship_load", 0)], "the bonus only just pays for it");
         assert_eq!(lost(ship(18, 5, 900.0)), [("ship_load", 0)], "the carrots bring their gold without the melons, too");
         assert_eq!(lost(ship(90, 50, 30.0)), [("ship_load", 0)], "too late");
+    }
+
+    #[test]
+    fn a_daily_order_that_does_not_pay_leaves_its_places_to_the_ship() {
+        let crate_of = |mut me: Value| {
+            (me["level"], me["plots"]) = (json!(5), json!([null]));
+            me["ship"] = json!({"here": true, "leave_at": 1000.0 + 3600.0, "crates": [{"item": "carrot", "n": 3, "gold": 90}]});
+            let served = served(me, &priced());
+            let found = find(&served, "ship_load", 0).unwrap();
+            (found.late, found.time == Time::Now)
+        };
+        let carrots = |gold: i64, count: i64| json!([order(0, 9, gold, json!({"carrot": count}))]);
+        assert_eq!(crate_of(json!({})), (false, false), "they grow in 25 minutes");
+        assert_eq!(crate_of(json!({"daily": carrots(90, 9)})), (true, false), "this one takes the plot first, for 74 minutes");
+        assert_eq!(crate_of(json!({"daily": carrots(9, 9)})), (false, false), "nobody grows anything for this one");
+        assert_eq!(crate_of(json!({"orders": carrots(9, 9)})), (true, false), "the app works on these until they are swapped");
+        assert_eq!(crate_of(json!({"daily": carrots(3, 3), "barn": {"carrot": 3}})), (false, false), "a complete one is handed over anyway");
+    }
+
+    #[test]
+    fn a_crate_of_everything_that_ships_pay_well_for_should_be_ready() {
+        let mut catalog = priced();
+        catalog["ship"] = json!({"level": 4});
+        let ready = |level: i64, cow: bool, deliver_orders: bool| {
+            let pens = if cow { json!([{"animal": "cow", "fed_at": 900.0, "ready_at": 9000.0}]) } else { json!([null]) };
+            let me = json!({"level": level, "barn": {"bread": 1}, "plots": [null], "workshop": {"slots": [null]}, "pens": pens});
+            let config = Config { crop: "wheat".into(), deliver_orders, ..Default::default() };
+            let (_, all) = serve_and_load(&json!({"now": 1000.0, "me": me}), &catalog, &config);
+            let word = |(item, load): (&String, &Load)| format!("{item} {}{}", load.count, if load.pays { "" } else { " if there" });
+            all.iter().map(word).collect::<Vec<_>>().join(", ")
+        };
+        // Carrots cost the plots more than the ship pays. Nobody can count on ore for a bar.
+        assert_eq!(ready(5, true, true), "bread 3, carrot 35 if there, milk 1, wheat 35", "goods for up to 35 gold");
+        assert_eq!(ready(5, false, true), "bread 3, carrot 35 if there, wheat 35", "no cow");
+        let most = "bread 11, carrot 40 if there, melon 40 if there, milk 5, wheat 40";
+        assert_eq!(ready(9, true, true), most, "up to 113 gold, but never more than 40 pieces");
+        assert_eq!(ready(3, true, true), "", "no ship comes yet");
+        assert_eq!(ready(5, true, false), "", "the player loads the ships");
+    }
+
+    #[test]
+    fn a_crate_of_what_the_own_animals_give_is_always_ready() {
+        let mut catalog = priced();
+        (catalog["ship"], catalog["items"][4]) = (json!({"level": 4}), json!({"id": "milk", "base": 20, "today": 29}));
+        catalog["items"].as_array_mut().unwrap().push(json!({"id": "cheese", "today": 20}));
+        catalog["recipes"].as_array_mut().unwrap().push(json!({"id": "cheese", "level": 3, "minutes": 20.0, "needs": {"milk": 1}}));
+        let pens = json!([{"animal": "cow", "fed_at": 900.0, "ready_at": 9000.0}]);
+        let game = json!({"now": 1000.0, "me": {"level": 5, "plots": [null], "workshop": {"slots": [null]}, "pens": pens}});
+        let config = Config { crop: "wheat".into(), deliver_orders: true, ..Default::default() };
+        let (_, all) = serve_and_load(&game, &catalog, &config);
+        assert!(all["milk"].pays, "even on a day when the shop pays nearly as much as the 30 gold of a ship");
+        assert!(!all["cheese"].pays, "a machine made this of it, and 30 gold are less than the milk and its time are worth");
     }
 
     /// Shows what comes out for saved game states: FARM_TEST_STATES=file,file cargo test -- --ignored --nocapture saved_farms

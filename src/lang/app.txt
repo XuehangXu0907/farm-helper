@@ -33,7 +33,7 @@
 先做订单要的和面包，再做最赚的 | first bread and what orders need, then what pays best | 주문에 필요한 것과 빵 먼저, 그다음 가장 많이 버는 것
 做好了就收 | collect finished goods | 완성되면 바로 거두기
 交订单、装货船 | deliver orders, load the ship | 주문 납품, 화물선 싣기
-东西够了就交，占额度最多的最后交 | as soon as the goods are there. The one that takes most of the daily limit comes last | 물건이 모이면 바로 납품. 한도를 가장 많이 쓰는 주문은 마지막
+东西够了就交，占额度最多的最后交。货船停得短，划算的货先备好一箱 | as soon as the goods are there. The one that takes most of the daily limit comes last. The ship stays only a few hours, so a crate of everything it pays well for is made ahead | 물건이 모이면 바로 납품. 한도를 가장 많이 쓰는 주문은 마지막. 화물선은 몇 시간만 머물러서 값을 잘 쳐주는 물건은 한 상자씩 미리 준비
 换掉差的订单 | swap bad orders | 나쁜 주문 교체
 做不了、亏本或赚头小就换，今天交不了的只留好单 | those that are impossible, lose gold or earn little. Of those that have to wait for tomorrow, only good ones stay | 불가능하거나 손해거나 벌이가 적으면 교체. 오늘 못 내는 것은 좋은 주문만 남김
 交公会订单 | deliver guild orders | 길드 주문 납품
@@ -41,11 +41,11 @@
 买订单缺的货 | buy what orders lack | 주문에 모자란 물건 구매
 先买摊上的，再挂求购，金币留 2 万。镐子和潜水装备缺的料也买 | from stalls first, then by buy request. Always keeps 20,000 gold. Also parts for the pickaxe and the diving gear | 노점에서 먼저 사고, 그다음 구매 요청. 골드 20,000은 남김. 곡괭이와 잠수 장비에 모자란 재료도 구매
 卖给求购的人 | sell to buy requests | 구매 요청에 판매
-扣掉手续费，比自己用和卖商店都不亏才卖，给订单囤的和今天下矿要的先留着。出价高的，机器专门为它做 | only when it brings no less, after the fee, than the shop or your own use. What orders and today's mining need is kept. When somebody pays well, the machines make it for them | 수수료를 빼고도 직접 쓰거나 상점에 팔 때보다 손해가 아닐 때만. 주문과 오늘 광산에 필요한 것은 남김. 값을 잘 쳐주면 기계가 일부러 만듦
+扣掉手续费，比自己用和卖商店都不亏才卖，给订单和货船囤的、今天下矿要的先留着。出价高的，机器专门为它做 | only when it brings no less, after the fee, than the shop or your own use. What orders, the ship and today's mining need is kept. When somebody pays well, the machines make it for them | 수수료를 빼고도 직접 쓰거나 상점에 팔 때보다 손해가 아닐 때만. 주문과 화물선, 오늘 광산에 필요한 것은 남김. 값을 잘 쳐주면 기계가 일부러 만듦
 摆摊 | sell at the stall | 노점 판매
 没别的用处的先加价摆，一天没人买再卖掉 | goods without another use go there first at a higher price, and to the shop after a day | 다른 쓸 데가 없는 물건을 먼저 웃돈으로 올리고, 하루 동안 안 팔리면 상점에 판매
 卖掉多余的 | sell spare goods | 남는 물건 판매
-贵的加工品留够两单，其余留够一单；亏本不卖，种不了的菜全卖 | keeps enough expensive goods for two orders and enough of the rest for one. Never sells at a loss, and sells every crop that you cannot plant | 비싼 가공품은 주문 두 건, 나머지는 한 건 분량을 남김. 손해 보고는 안 팔고, 심을 수 없는 작물은 모두 판매
+每样留够一单，也留够货船的一箱，贵的加工品留够两单；亏本不卖，种不了的菜全卖 | keeps enough of everything for one order and for one crate of the ship, and enough expensive goods for two orders. Never sells at a loss, and sells every crop that you cannot plant | 모든 물건을 주문 한 건과 화물선 한 상자 분량만큼, 비싼 가공품은 주문 두 건 분량을 남김. 손해 보고는 안 팔고, 심을 수 없는 작물은 모두 판매
 自动钓鱼 | fish | 자동 낚시
 先去有悬赏的钓点，平时带上金鱼饵 | goes where the bounties are first, and uses golden bait | 현상금이 걸린 곳 먼저, 평소에는 황금 미끼 사용
 溜大鱼 | land big fish | 대어 끌어올리기

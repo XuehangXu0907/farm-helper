@@ -988,7 +988,7 @@ impl Lister<'_> {
                 (true, false) => cannot("没有空机器"),
                 (true, true) => option("做一份", make),
             };
-            let minutes = wait_text(recipe["minutes"].as_f64().unwrap_or(0.0) * 60.0);
+            let minutes = wait_text(self.worth.minutes(recipe) * 60.0);
             let price = self.worth.price(text(&recipe["id"]));
             let parts: f64 = needs(&recipe["needs"]).map(|(item, count)| count as f64 * self.worth.price(item)).sum();
             let mut profit = match rate {

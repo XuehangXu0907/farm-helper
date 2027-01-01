@@ -226,16 +226,37 @@ pub(crate) mod tests {
     use super::*;
     use std::fs::File;
     use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::process::CommandExt;
     use std::process::Stdio;
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-    use std::sync::Arc;
+    use std::sync::{Arc, Once};
     use std::thread::{sleep, spawn};
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED};
+    use windows_sys::Win32::System::Console::AttachConsole;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
     const MOMENT: Duration = Duration::from_millis(300);
     const LONG: Duration = Duration::from_secs(20);
 
+    /// What the tests start would each open a window on the screen when the tests themselves have no console. So they join a
+    /// hidden one, and everything that they start uses it, too.
+    fn hide_consoles() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            let mut host = Command::new("ping");
+            host.args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+            let (mut host, since) = (host.spawn().unwrap(), Instant::now());
+            // SAFETY: plain Win32 calls. Joining is denied when the tests have a console, and fails while the hidden one starts.
+            while unsafe { AttachConsole(host.id()) == 0 && GetLastError() != ERROR_ACCESS_DENIED } && since.elapsed() < LONG {
+                sleep(SOON);
+            }
+            host.kill().unwrap();
+        });
+    }
+
     /// An empty folder of its own for each test, with the program that runs now.
     pub fn installed(test: &str) -> PathBuf {
+        hide_consoles();
         let folder = std::env::temp_dir().join(format!("farm-helper-update-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
@@ -357,6 +378,7 @@ pub(crate) mod tests {
 
     #[test]
     fn notices_when_a_new_version_does_not_run() {
+        hide_consoles();
         let start = |command: &str| Command::new("cmd").args(["/c", command]).stdout(Stdio::null()).spawn().unwrap();
         assert!(!runs(&mut start("exit 101"), LONG), "it broke at the start");
         assert!(runs(&mut start("exit 0"), LONG), "the player closed it at once");

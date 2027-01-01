@@ -191,7 +191,8 @@ pub fn visits<'a>(game: &'a Value, catalog: &'a Value, config: &Config, outlook:
     let (worth, keep) = (Worth::new(me, catalog, config), reserved(me, catalog, outlook));
     let spare = |(item, count): (&&'a str, &i64)| {
         let one = i64::from(is_rare(catalog, item) || is_missing_in_museum(me, item));
-        let left = count - stock_of(&keep, item) - needed(me, catalog, config, item, false).max(hoarded(me, catalog, item)).max(one);
+        let own_use = needed(me, catalog, config, item, false).max(hoarded(me, catalog, item)).max(outlook.for_ship(item));
+        let left = count - stock_of(&keep, item) - own_use.max(one);
         (left > 0 && number(&item_info(catalog, item)["base"]) > 0).then_some((*item, left))
     };
     let mut spare: HashMap<&str, i64> = outlook.stock.iter().filter_map(spare).collect();
