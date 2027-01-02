@@ -138,6 +138,22 @@ pub fn go_on(text: &str) -> String {
     chars.next().into_iter().flat_map(char::to_lowercase).chain(chars).collect()
 }
 
+/// The name of a champion on the page. The game's own word for most of them is the English name without spaces and signs.
+pub fn champion(word: &str) -> Option<&'static str> {
+    static NAMES: OnceLock<HashMap<String, &str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let mut names = HashMap::new();
+        for line in TABLES[2].lines().skip_while(|line| *line != "# Champions") {
+            let mut columns = line.split(" | ");
+            let Some((name, english)) = columns.next().zip(columns.next()) else { continue };
+            let word = english.chars().filter(char::is_ascii_alphabetic).collect::<String>().to_ascii_lowercase();
+            names.entry(word).or_insert(name); // Somebody with two names has the one of the page first
+        }
+        names
+    });
+    names.get(word).copied()
+}
+
 fn is_chinese(chr: char) -> bool {
     ('\u{3400}'..='\u{9fff}').contains(&chr)
 }

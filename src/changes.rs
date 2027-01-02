@@ -1,6 +1,6 @@
 //! What is different between two versions of the game: in its rules, and in the texts of its page.
 
-use crate::lang::count_chinese;
+use crate::lang::{champion, count_chinese};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Reverse;
@@ -359,11 +359,12 @@ impl Found<'_> {
     }
 
     fn name(&self, id: &str) -> Option<String> {
-        ["items", "champs"].iter().find_map(|part| {
+        let told = ["items", "champs"].iter().find_map(|part| {
             let part = members(&self.rules[part])?;
             let is_it = |(key, value): &&(String, &Value)| key == id || value["id"] == id;
             Some(name_of(part.iter().find(is_it)?.1).to_owned())
-        })
+        });
+        told.or_else(|| champion(id).map(str::to_owned))
     }
 
     fn change(&mut self, subject: &str, what: String) {
@@ -554,6 +555,7 @@ mod tests {
         let lines = |old: Value, new: Value| rules(&with(old), &with(new));
         assert_eq!(lines(json!(["mia"]), json!(["mia", "ben", "joe"])), ["峡谷狂潮：新增阿本、老乔"]);
         assert_eq!(lines(json!(["mia", "ben"]), json!(["joe", "mia"])), ["峡谷狂潮：新增老乔", "峡谷狂潮：没有了阿本"]);
+        assert_eq!(lines(json!(["mia"]), json!(["mia", "jax", "ben"])), ["峡谷狂潮：新增贾克斯、阿本"], "the rules do not name every champion");
         assert_eq!(lines(json!(["mia"]), json!(["mia", "nobody"])), ["峡谷狂潮：数值有调整"]);
     }
 

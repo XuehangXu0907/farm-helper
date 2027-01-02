@@ -5,6 +5,7 @@
 
 use crate::bot;
 use crate::browser::{with_blind_page, Browser};
+use crate::lang::champion;
 use crate::menu::{grouped, is_true, list, number, text};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -17,13 +18,6 @@ use std::time::{Duration, Instant};
 const SCRIPT: &str = include_str!("wild.js");
 /// Akali wins most often: neither foes nor shots reach her in her smoke.
 pub const HERO: &str = "akali";
-/// The heroes by the names that the page shows. The game tells the app only some of them.
-const NAMES: [(&str, &str); 21] = [
-    ("garen", "盖伦"), ("darius", "德莱厄斯"), ("yasuo", "亚索"), ("lux", "拉克丝"), ("annie", "安妮"), ("veigar", "维迦"), ("zed", "劫"),
-    ("akali", "阿卡丽"), ("katarina", "卡特琳娜"), ("leesin", "李青"), ("amumu", "阿木木"), ("rumble", "兰博"), ("ahri", "阿狸"),
-    ("orianna", "奥莉安娜"), ("ziggs", "吉格斯"), ("masteryi", "易"), ("diana", "黛安娜"), ("ekko", "艾克"), ("draven", "德莱文"),
-    ("sivir", "希维尔"), ("jinx", "金克丝"),
-];
 /// Her skills, which can be made stronger for all battles.
 pub const SKILLS: [(&str, &str); 4] = [("akali_q", "寒影"), ("akali_w", "霞阵"), ("akali_e", "隼舞"), ("akali_r", "表里杀缭乱")];
 const START_LIMIT: Duration = Duration::from_secs(90); // Until the battle has begun
@@ -108,7 +102,7 @@ pub fn missing<'a>(me: &Value, catalog: &'a Value) -> Vec<&'a str> {
 pub fn hero_name<'a>(catalog: &'a Value, hero: &str) -> &'a str {
     let places = [&catalog["champs"], &catalog["folk"]["list"], &catalog["zaun"]["folk"]["list"]];
     let told = || places.map(|heroes| text(&heroes[hero]["name"])).into_iter().find(|name| !name.is_empty()).unwrap_or("");
-    NAMES.iter().find(|(id, _)| *id == hero).map_or_else(told, |(_, name)| name)
+    champion(hero).unwrap_or_else(told)
 }
 
 /// The battle that is open in the game, and whether everybody has left it.
@@ -373,11 +367,17 @@ mod tests {
     #[test]
     fn leaves_out_a_hero_whose_name_it_does_not_know() {
         let mut catalog = catalog();
-        catalog["wild"]["heroes"] = json!(["garen", "somebody", "teemo"]);
-        catalog["champs"] = json!({"teemo": {"name": "提莫"}});
+        catalog["wild"]["heroes"] = json!(["garen", "somebody", "heimer"]);
+        catalog["champs"] = json!({"heimer": {"name": "黑默丁格"}});
         let me = farm(0, 0, 0);
-        assert_eq!(missing(&me, &catalog), ["garen", "teemo"], "the page only shows names");
-        assert_eq!(["garen", "teemo", "masteryi"].map(|hero| hero_name(&catalog, hero)), ["盖伦", "提莫", "易"]);
+        assert_eq!(missing(&me, &catalog), ["garen", "heimer"], "the page only shows names");
+        assert_eq!(["garen", "heimer", "masteryi"].map(|hero| hero_name(&catalog, hero)), ["盖伦", "黑默丁格", "易"]);
+    }
+
+    #[test]
+    fn knows_champions_that_the_rules_do_not_name() {
+        let rules = json!({"wild": {"heroes": ["jax", "khazix", "missfortune", "twistedfate"]}});
+        assert_eq!(heroes(&rules).into_iter().map(|hero| hero_name(&rules, hero)).collect::<Vec<_>>(), ["贾克斯", "卡兹克", "厄运小姐", "崔斯特"]);
     }
 
     #[test]
